@@ -46,6 +46,24 @@ Abrir esta carpeta con Godot 4.7 y ejecutar (`F5`). La escena principal es `main
 
 También se pueden cambiar desde el panel de controles.
 
+## Armar la intersección
+
+En el menú, **ARMAR LA INTERSECCIÓN** abre un panel a la izquierda; la vista 3D queda a la derecha y se
+actualiza en vivo (se puede girar y acercar la cámara mientras se edita). Se elige:
+
+- **Carriles por sentido** de cada calle (de 1 a 4), por separado para la horizontal (E-O) y la vertical (N-S).
+- **Brazos** que existen (Norte, Oeste, Este, Sur): con cuatro es una cruz; con tres, una "T" (mínimo 3).
+  En el brazo terminal de una "T" no se puede seguir recto: los vehículos giran obligatoriamente y las
+  flechas del pavimento reparten los carriles entre las dos vueltas.
+- **Caudal** que entra por cada brazo (0 a 200 %); con 0 % no entra nadie por ahí.
+- **Giros**: activarlos y la probabilidad de girar a la derecha o a la izquierda.
+- **Semáforo**: segundos de verde de cada calle por separado.
+
+`Restablecer` vuelve a la cruz 2×2, `Guardar` escribe el bloque `interseccion` de `config.json` (así
+arranca la próxima vez) y `Listo` (o `Esc`) vuelve al menú. Los botones ESTRECHA y ANCHA son atajos a la
+cruz 2×2 y 3×3. El editor sólo se usa antes de iniciar; durante la simulación el HUD mantiene los controles
+rápidos (el botón de semáforo mueve el verde de las dos calles a la vez).
+
 ## Qué hay en el mundo 3D
 
 - Calles con textura y marcas viales (sendas, líneas de parada, divisiones de carril, flechas de giro).
@@ -58,7 +76,9 @@ También se pueden cambiar desde el panel de controles.
 
 ## Configuración
 
-Todos los parámetros están en `config.json`. Si falta el archivo o una clave tiene un tipo inválido,
+Todos los parámetros están en `config.json` (la intersección, en el bloque `interseccion`:
+`carriles_h`, `carriles_v`, `brazos`, `flujo` y `verde_h_s` / `verde_v_s`; con 0 se usa lo que dicen
+`tipo_avenida` y `duracion_semaforo_s`). Si falta el archivo o una clave tiene un tipo inválido,
 se usa el valor por defecto y se avisa por la consola. La escala del mundo 3D sale de
 `escala_px_por_metro` (15 px = 1 m): un auto mide unos 3,5 m y un carril 4 m.
 
@@ -67,7 +87,7 @@ se usa el valor por defecto y se avisa por la consola. La escala del mundo 3D sa
 ```
 main.tscn / scripts/main.gd   escena principal: arma todo, teclado y mouse
 scripts/ajustes.gd            configuración global (lee config.json)
-scripts/entorno.gd            geometría de la intersección (carriles, líneas de parada, sendas)
+scripts/entorno.gd            geometría de la intersección (carriles por calle, brazos, giros posibles, sendas)
 scripts/vista3d.gd            conversión de coordenadas lógicas (px, plano) al mundo 3D (metros)
 scripts/simulacion.gd         estado y reglas de la simulación (se prueba sin ventana)
 scripts/vehiculo.gd           conducción (IDM, cambio de carril, giros, ambulancia, choques) y su nodo 3D
@@ -81,7 +101,7 @@ scripts/efectos.gd            salpicaduras y humo (MultiMesh)
 scripts/ambiente.gd           cielo, sol, niebla y lluvia (día / noche / lluvia)
 scripts/camara_rig.gd         las cuatro cámaras
 --- Interfaz 2D encima del 3D ---
-scripts/hud.gd, grafico.gd, menu.gd
+scripts/hud.gd, grafico.gd, menu.gd, editor_interseccion.gd
 ```
 
 La lógica trabaja en el plano con coordenadas en píxeles (igual que antes) y se traduce al mundo 3D
@@ -93,13 +113,14 @@ Se ejecutan sin ventana (reemplazar `godot` por la ruta del ejecutable, preferen
 `_console`):
 
 ```
-godot --headless --path . --script res://tests/test_logica.gd     # 13 pruebas de la lógica
+godot --headless --path . --script res://tests/test_logica.gd     # 17 pruebas de la lógica
 godot --headless --path . --script res://tests/test_ui.gd         # menú, botones, teclas, cámaras, exportación
 godot --headless --path . --script res://tests/diag.gd -- estrecha seco 11 18000 24
 ```
 
 El último imprime un diagnóstico de 5 minutos simulados (flujo, giros, choques, esperas) para
-`<avenida> <clima> <semilla> <cuadros> <autos>`.
+`<avenida> <clima> <semilla> <cuadros> <autos>`. La avenida es `estrecha`, `ancha` o `HxV[:brazos]`
+(por ejemplo `2x3:OEN` = 2 carriles en la horizontal, 3 en la vertical y sin brazo sur).
 
 ### Rendimiento
 
@@ -109,8 +130,8 @@ godot --path . --script res://tests/medir_fps.gd -- <avenida> <clima> <noche 0|1
 
 Mide los cuadros por segundo sin límite de sincronización vertical. Las variantes (`sin_sombras`,
 `sin_msaa`, `sin_focos`, `sin_glow`, `sin_niebla`, `sin_sim`) apagan de a una las partes costosas
-para ver cuál limita. En una GPU integrada AMD: ~75 FPS de día, ~58 de noche y ~43 en el peor caso
-(avenida ancha, lluvia, noche, 50 autos).
+para ver cuál limita. En una GPU integrada AMD: ~78 FPS de día y ~58 de noche con la cruz 2×2. Las
+intersecciones muy anchas con mucho tránsito pesan más (4×4, lluvia, noche, 40 autos: ~24 FPS).
 
 Si en otra computadora anda lento, bajar la calidad en `project.godot`
 (`anti_aliasing/quality/msaa_3d`, `lights_and_shadows/directional_shadow/size`) o apagar las sombras.
@@ -124,7 +145,9 @@ godot --path . -- --captura=ruta.png --cuadros=1800 --clima=lluvia --noche --cam
 ```
 
 Opciones: `--captura= --cuadros= --clima= --avenida= --noche --semilla= --hud=0|1|2 --grafico=0..3
---autos= --menu --camara=orbital|cenital|seguir|conductor --vehiculo= --yaw= --pitch= --dist= --foco=x,z`.
+--autos= --menu --editor --camara=orbital|cenital|seguir|conductor --vehiculo= --yaw= --pitch= --dist=
+--foco=x,z --lh= --lv= (carriles 1-4) --brazos=ONES (letras de los brazos que existen) --flujo=O,E,N,S
+--verde=h,v`. Ejemplo de una "T": `--brazos=OEN`.
 
 ## Reportes
 

@@ -154,19 +154,45 @@ func _centro() -> Vector2:
 	return Vector2(Vista3D.m(Entorno.centro_x()), Vista3D.m(Entorno.centro_y()))
 
 
-func _mitad() -> float:
-	return Vista3D.m(Entorno.mitad_calle())
+func _mh() -> float:
+	## Semiancho de la calle horizontal, en metros.
+	return Vista3D.m(Entorno.mitad_h())
 
 
-func _cuadrantes() -> Array[Rect2]:
+func _mv() -> float:
+	## Semiancho de la calle vertical, en metros.
+	return Vista3D.m(Entorno.mitad_v())
+
+
+func _celdas() -> Array:
+	## Bloques de la ciudad: las cuatro esquinas y, donde falta un brazo, la celda de ese brazo (que
+	## pasa a ser parte del bloque). Cada celda: {"rect", "esquina" (la que se redondea o -1), "parque"}.
 	var c := _centro()
-	var m := _mitad()
-	return [
-		Rect2(EXT.position.x, EXT.position.y, c.x - m - EXT.position.x, c.y - m - EXT.position.y),           # NO
-		Rect2(c.x + m, EXT.position.y, EXT.end.x - (c.x + m), c.y - m - EXT.position.y),                      # NE
-		Rect2(EXT.position.x, c.y + m, c.x - m - EXT.position.x, EXT.end.y - (c.y + m)),                      # SO
-		Rect2(c.x + m, c.y + m, EXT.end.x - (c.x + m), EXT.end.y - (c.y + m)),                                # SE
+	var mh := _mh()
+	var mv := _mv()
+	var n := Entorno.existe("N")
+	var sur := Entorno.existe("S")
+	var o := Entorno.existe("O")
+	var e := Entorno.existe("E")
+	var celdas: Array = [
+		{"rect": Rect2(EXT.position.x, EXT.position.y, c.x - mv - EXT.position.x, c.y - mh - EXT.position.y),
+				"esquina": 2 if (n and o) else -1, "parque": false},                                    # noroeste
+		{"rect": Rect2(c.x + mv, EXT.position.y, EXT.end.x - (c.x + mv), c.y - mh - EXT.position.y),
+				"esquina": 3 if (n and e) else -1, "parque": true},                                     # noreste
+		{"rect": Rect2(EXT.position.x, c.y + mh, c.x - mv - EXT.position.x, EXT.end.y - (c.y + mh)),
+				"esquina": 1 if (sur and o) else -1, "parque": false},                                  # suroeste
+		{"rect": Rect2(c.x + mv, c.y + mh, EXT.end.x - (c.x + mv), EXT.end.y - (c.y + mh)),
+				"esquina": 0 if (sur and e) else -1, "parque": false},                                  # sureste
 	]
+	if not n:
+		celdas.append({"rect": Rect2(c.x - mv, EXT.position.y, 2.0 * mv, c.y - mh - EXT.position.y), "esquina": -1, "parque": false})
+	if not sur:
+		celdas.append({"rect": Rect2(c.x - mv, c.y + mh, 2.0 * mv, EXT.end.y - (c.y + mh)), "esquina": -1, "parque": false})
+	if not o:
+		celdas.append({"rect": Rect2(EXT.position.x, c.y - mh, c.x - mv - EXT.position.x, 2.0 * mh), "esquina": -1, "parque": false})
+	if not e:
+		celdas.append({"rect": Rect2(c.x + mv, c.y - mh, EXT.end.x - (c.x + mv), 2.0 * mh), "esquina": -1, "parque": false})
+	return celdas
 
 
 func _poligono_cuadrante(q: Rect2, esquina: int, radio: float = 2.2, seg: int = 6) -> Array:
@@ -216,35 +242,42 @@ func reconstruir(semilla: int = 20260) -> void:
 
 func _construir_calles(c: Constructor3D) -> void:
 	var ct := _centro()
-	var m := _mitad()
+	var mh := _mh()
+	var mv := _mv()
 	var color := C_ASFALTO
 	# Un suelo enorme debajo de todo para que no se vea vacío al alejar la cámara
 	c.suelo("lote", Rect2(-400.0, -400.0, 1000.0, 900.0), -0.06, Color(0.36, 0.38, 0.35))
-	# Asfalto en cinco piezas que no se solapan (centro y cuatro brazos)
-	c.suelo("asfalto", Rect2(ct.x - m, ct.y - m, 2 * m, 2 * m), 0.0, color, 6.0)
-	c.suelo("asfalto", Rect2(EXT.position.x, ct.y - m, ct.x - m - EXT.position.x, 2 * m), 0.0, color, 6.0)
-	c.suelo("asfalto", Rect2(ct.x + m, ct.y - m, EXT.end.x - (ct.x + m), 2 * m), 0.0, color, 6.0)
-	c.suelo("asfalto", Rect2(ct.x - m, EXT.position.y, 2 * m, ct.y - m - EXT.position.y), 0.0, color, 6.0)
-	c.suelo("asfalto", Rect2(ct.x - m, ct.y + m, 2 * m, EXT.end.y - (ct.y + m)), 0.0, color, 6.0)
+	# Asfalto en piezas que no se solapan: el cruce y un brazo por cada brazo que exista
+	c.suelo("asfalto", Rect2(ct.x - mv, ct.y - mh, 2 * mv, 2 * mh), 0.0, color, 6.0)
+	if Entorno.existe("O"):
+		c.suelo("asfalto", Rect2(EXT.position.x, ct.y - mh, ct.x - mv - EXT.position.x, 2 * mh), 0.0, color, 6.0)
+	if Entorno.existe("E"):
+		c.suelo("asfalto", Rect2(ct.x + mv, ct.y - mh, EXT.end.x - (ct.x + mv), 2 * mh), 0.0, color, 6.0)
+	if Entorno.existe("N"):
+		c.suelo("asfalto", Rect2(ct.x - mv, EXT.position.y, 2 * mv, ct.y - mh - EXT.position.y), 0.0, color, 6.0)
+	if Entorno.existe("S"):
+		c.suelo("asfalto", Rect2(ct.x - mv, ct.y + mh, 2 * mv, EXT.end.y - (ct.y + mh)), 0.0, color, 6.0)
 
 
 func _construir_cuadras(c: Constructor3D) -> void:
-	var cuadrantes := _cuadrantes()
-	var esquinas := [2, 3, 1, 0]       # NO, NE, SO, SE: la esquina que da a la intersección
-	for i in range(4):
-		var q := cuadrantes[i]
+	var ct := _centro()
+	for celda in _celdas():
+		var q: Rect2 = celda["rect"]
 		# vereda con cordón (el lateral queda más oscuro que la superficie)
-		c.prisma("vereda", _poligono_cuadrante(q, esquinas[i]), 0.0, ALTO_VEREDA, C_CORDON, C_VEREDA)
+		c.prisma("vereda", _poligono_cuadrante(q, celda["esquina"]), 0.0, ALTO_VEREDA, C_CORDON, C_VEREDA)
 		var lote := q.grow(-3.2)
-		if i == 1:
+		if celda["parque"]:
 			c.suelo("lote", lote, ALTO_VEREDA + 0.01, Color(0.30, 0.52, 0.28))
 			_construir_parque(c, lote)
 		else:
 			c.suelo("lote", lote, ALTO_VEREDA + 0.01, Color(0.46, 0.45, 0.43))
-			var desde_x := lote.end.x if (i == 0 or i == 2) else lote.position.x
-			var dir_x := -1.0 if (i == 0 or i == 2) else 1.0
-			var desde_z := lote.end.y if (i == 0 or i == 1) else lote.position.y
-			var dir_z := -1.0 if (i == 0 or i == 1) else 1.0
+			# los edificios se acomodan a partir del borde más cercano a las calles
+			var izq_de_v := q.end.x <= ct.x - _mv() + 0.01
+			var arriba_de_h := q.end.y <= ct.y - _mh() + 0.01
+			var desde_x := lote.end.x if izq_de_v else lote.position.x
+			var dir_x := -1.0 if izq_de_v else 1.0
+			var desde_z := lote.end.y if arriba_de_h else lote.position.y
+			var dir_z := -1.0 if arriba_de_h else 1.0
 			_construir_edificios(c, lote, desde_x, dir_x, desde_z, dir_z)
 
 
@@ -352,13 +385,16 @@ func _agregar_arbol(c: Constructor3D, p: Vector2, radio: float) -> void:
 
 func _construir_farolas(c: Constructor3D) -> void:
 	var ct := _centro()
-	var m := _mitad()
+	var mh := _mh()
+	var mv := _mv()
 	var pos: Array = []
 	for d in [14.0, 38.0, 62.0, 86.0]:
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
-				pos.append([Vector2(ct.x + sx * (m + d), ct.y + sz * (m + 1.6)), Vector2(0.0, -sz), d < 40.0])   # calle horizontal
-				pos.append([Vector2(ct.x + sx * (m + 1.6), ct.y + sz * (m + d)), Vector2(-sx, 0.0), d < 40.0])   # calle vertical
+				if Entorno.existe("O" if sx < 0.0 else "E"):       # a lo largo de la calle horizontal
+					pos.append([Vector2(ct.x + sx * (mv + d), ct.y + sz * (mh + 1.6)), Vector2(0.0, -sz), d < 40.0])
+				if Entorno.existe("N" if sz < 0.0 else "S"):       # a lo largo de la calle vertical
+					pos.append([Vector2(ct.x + sx * (mv + 1.6), ct.y + sz * (mh + d)), Vector2(-sx, 0.0), d < 40.0])
 	for f in pos:
 		var p: Vector2 = f[0]
 		var hacia: Vector2 = f[1]
@@ -383,99 +419,145 @@ func _construir_farolas(c: Constructor3D) -> void:
 
 func _construir_marcas(c: Constructor3D) -> void:
 	var ct := _centro()
-	var m := _mitad()
-	var d := Vista3D.m(Entorno.dist_parada())
-	var n := Entorno.num_carriles()
-	var y := 0.012
+	var mh := _mh()
+	var mv := _mv()
+	var dh := Vista3D.m(Entorno.dist_parada(Entorno.DERECHA))      # distancia a la línea de parada, calle horizontal
+	var dv := Vista3D.m(Entorno.dist_parada(Entorno.ABAJO))        # ... calle vertical
+	var nh := Entorno.carriles(Entorno.DERECHA)
+	var nv := Entorno.carriles(Entorno.ABAJO)
 	var ancho_l := Vista3D.m(Entorno.ANCHO_CARRIL)
+	var y := 0.012
+	var lp := 0.55
+	var o := Entorno.existe("O")
+	var e := Entorno.existe("E")
+	var n := Entorno.existe("N")
+	var sur := Entorno.existe("S")
 
-	# Sendas peatonales
-	for nombre in ["O", "E"]:
+	# Sendas peatonales (sólo en los brazos que existen)
+	for nombre in Entorno.BRAZO_ENTRADA:
+		if not Entorno.existe(nombre):
+			continue
 		var r := _rect_m(Entorno.rect_cruce(nombre))
-		var z := ct.y - m + 0.7
-		while z < ct.y + m - 0.7:
-			c.suelo("marcas", Rect2(r.position.x, z, r.size.x, 0.67), y, C_LINEA)
-			z += 1.33
-	for nombre in ["N", "S"]:
-		var r2 := _rect_m(Entorno.rect_cruce(nombre))
-		var x := ct.x - m + 0.7
-		while x < ct.x + m - 0.7:
-			c.suelo("marcas", Rect2(x, r2.position.y, 0.67, r2.size.y), y, C_LINEA)
-			x += 1.33
+		if nombre == "O" or nombre == "E":
+			var z := ct.y - mh + 0.7
+			while z < ct.y + mh - 0.7:
+				c.suelo("marcas", Rect2(r.position.x, z, r.size.x, 0.67), y, C_LINEA)
+				z += 1.33
+		else:
+			var x := ct.x - mv + 0.7
+			while x < ct.x + mv - 0.7:
+				c.suelo("marcas", Rect2(x, r.position.y, 0.67, r.size.y), y, C_LINEA)
+				x += 1.33
 
 	# Líneas de parada (una por sentido, sólo sobre los carriles de ese sentido)
-	var lp := 0.55
-	c.suelo("marcas", Rect2(ct.x - d, ct.y, lp, m), y, C_LINEA)                 # derecha (este)
-	c.suelo("marcas", Rect2(ct.x + d - lp, ct.y - m, lp, m), y, C_LINEA)        # izquierda (oeste)
-	c.suelo("marcas", Rect2(ct.x - m, ct.y - d, m, lp), y, C_LINEA)             # abajo (sur)
-	c.suelo("marcas", Rect2(ct.x, ct.y + d - lp, m, lp), y, C_LINEA)            # arriba (norte)
+	if o:
+		c.suelo("marcas", Rect2(ct.x - dh, ct.y, lp, mh), y, C_LINEA)                 # derecha (entra por O)
+	if e:
+		c.suelo("marcas", Rect2(ct.x + dh - lp, ct.y - mh, lp, mh), y, C_LINEA)       # izquierda (entra por E)
+	if n:
+		c.suelo("marcas", Rect2(ct.x - mv, ct.y - dv, mv, lp), y, C_LINEA)            # abajo (entra por N)
+	if sur:
+		c.suelo("marcas", Rect2(ct.x, ct.y + dv - lp, mv, lp), y, C_LINEA)            # arriba (entra por S)
 
-	# Línea central doble amarilla, sin cruzar la intersección
+	# Línea central doble amarilla y bordes de calzada, brazo por brazo (sin cruzar la intersección)
 	for dz in [-0.22, 0.09]:
-		c.suelo("marcas", Rect2(EXT.position.x, ct.y + dz, ct.x - m - EXT.position.x, 0.13), y, C_AMARILLA)
-		c.suelo("marcas", Rect2(ct.x + m, ct.y + dz, EXT.end.x - (ct.x + m), 0.13), y, C_AMARILLA)
+		if o:
+			c.suelo("marcas", Rect2(EXT.position.x, ct.y + dz, ct.x - mv - EXT.position.x, 0.13), y, C_AMARILLA)
+		if e:
+			c.suelo("marcas", Rect2(ct.x + mv, ct.y + dz, EXT.end.x - (ct.x + mv), 0.13), y, C_AMARILLA)
 	for dx in [-0.22, 0.09]:
-		c.suelo("marcas", Rect2(ct.x + dx, EXT.position.y, 0.13, ct.y - m - EXT.position.y), y, C_AMARILLA)
-		c.suelo("marcas", Rect2(ct.x + dx, ct.y + m, 0.13, EXT.end.y - (ct.y + m)), y, C_AMARILLA)
-
-	# Bordes de calzada (línea blanca fina junto al cordón, fuera de la intersección)
+		if n:
+			c.suelo("marcas", Rect2(ct.x + dx, EXT.position.y, 0.13, ct.y - mh - EXT.position.y), y, C_AMARILLA)
+		if sur:
+			c.suelo("marcas", Rect2(ct.x + dx, ct.y + mh, 0.13, EXT.end.y - (ct.y + mh)), y, C_AMARILLA)
 	for lado in [-1.0, 1.0]:
-		var zb: float = ct.y + lado * (m - 0.35)
-		c.suelo("marcas", Rect2(EXT.position.x, zb - 0.07, ct.x - m - EXT.position.x, 0.14), y, C_LINEA)
-		c.suelo("marcas", Rect2(ct.x + m, zb - 0.07, EXT.end.x - (ct.x + m), 0.14), y, C_LINEA)
-		var xb: float = ct.x + lado * (m - 0.35)
-		c.suelo("marcas", Rect2(xb - 0.07, EXT.position.y, 0.14, ct.y - m - EXT.position.y), y, C_LINEA)
-		c.suelo("marcas", Rect2(xb - 0.07, ct.y + m, 0.14, EXT.end.y - (ct.y + m)), y, C_LINEA)
+		var zb: float = ct.y + lado * (mh - 0.35)
+		var xb: float = ct.x + lado * (mv - 0.35)
+		if o:
+			c.suelo("marcas", Rect2(EXT.position.x, zb - 0.07, ct.x - mv - EXT.position.x, 0.14), y, C_LINEA)
+		if e:
+			c.suelo("marcas", Rect2(ct.x + mv, zb - 0.07, EXT.end.x - (ct.x + mv), 0.14), y, C_LINEA)
+		if n:
+			c.suelo("marcas", Rect2(xb - 0.07, EXT.position.y, 0.14, ct.y - mh - EXT.position.y), y, C_LINEA)
+		if sur:
+			c.suelo("marcas", Rect2(xb - 0.07, ct.y + mh, 0.14, EXT.end.y - (ct.y + mh)), y, C_LINEA)
 
-	# Divisiones de carril: discontinuas lejos del cruce y continuas cerca
-	for k in range(1, n):
+	# Divisiones de carril de la calle horizontal: discontinuas lejos del cruce y continuas cerca
+	for k in range(1, nh):
 		var off := ancho_l * k
-		var x2 := EXT.position.x
-		while x2 < EXT.end.x:
-			if x2 + 1.33 <= ct.x - d - 13.3 or x2 >= ct.x + d + 13.3:
+		if o:
+			var x2 := EXT.position.x
+			while x2 + 1.33 <= ct.x - dh - 13.3:
 				c.suelo("marcas", Rect2(x2, ct.y + off - 0.135, 1.33, 0.27), y, C_LINEA)
 				c.suelo("marcas", Rect2(x2, ct.y - off - 0.135, 1.33, 0.27), y, C_LINEA)
-			x2 += 3.33
-		var z2 := EXT.position.y
-		while z2 < EXT.end.y:
-			if z2 + 1.33 <= ct.y - d - 13.3 or z2 >= ct.y + d + 13.3:
-				c.suelo("marcas", Rect2(ct.x + off - 0.135, z2, 0.27, 1.33), y, C_LINEA)
-				c.suelo("marcas", Rect2(ct.x - off - 0.135, z2, 0.27, 1.33), y, C_LINEA)
-			z2 += 3.33
-		c.suelo("marcas", Rect2(ct.x - d - 13.3, ct.y + off - 0.135, 13.3, 0.27), y, C_LINEA)
-		c.suelo("marcas", Rect2(ct.x + d, ct.y - off - 0.135, 13.3, 0.27), y, C_LINEA)
-		c.suelo("marcas", Rect2(ct.x - off - 0.135, ct.y - d - 13.3, 0.27, 13.3), y, C_LINEA)
-		c.suelo("marcas", Rect2(ct.x + off - 0.135, ct.y + d, 0.27, 13.3), y, C_LINEA)
+				x2 += 3.33
+			c.suelo("marcas", Rect2(ct.x - dh - 13.3, ct.y + off - 0.135, 13.3, 0.27), y, C_LINEA)
+		if e:
+			var x3 := ct.x + dh + 13.3
+			while x3 < EXT.end.x:
+				c.suelo("marcas", Rect2(x3, ct.y + off - 0.135, 1.33, 0.27), y, C_LINEA)
+				c.suelo("marcas", Rect2(x3, ct.y - off - 0.135, 1.33, 0.27), y, C_LINEA)
+				x3 += 3.33
+			c.suelo("marcas", Rect2(ct.x + dh, ct.y - off - 0.135, 13.3, 0.27), y, C_LINEA)
+	# ... y de la calle vertical
+	for k in range(1, nv):
+		var off2 := ancho_l * k
+		if n:
+			var z2 := EXT.position.y
+			while z2 + 1.33 <= ct.y - dv - 13.3:
+				c.suelo("marcas", Rect2(ct.x + off2 - 0.135, z2, 0.27, 1.33), y, C_LINEA)
+				c.suelo("marcas", Rect2(ct.x - off2 - 0.135, z2, 0.27, 1.33), y, C_LINEA)
+				z2 += 3.33
+			c.suelo("marcas", Rect2(ct.x - off2 - 0.135, ct.y - dv - 13.3, 0.27, 13.3), y, C_LINEA)
+		if sur:
+			var z3 := ct.y + dv + 13.3
+			while z3 < EXT.end.y:
+				c.suelo("marcas", Rect2(ct.x + off2 - 0.135, z3, 0.27, 1.33), y, C_LINEA)
+				c.suelo("marcas", Rect2(ct.x - off2 - 0.135, z3, 0.27, 1.33), y, C_LINEA)
+				z3 += 3.33
+			c.suelo("marcas", Rect2(ct.x + off2 - 0.135, ct.y + dv, 0.27, 13.3), y, C_LINEA)
 
-	# Flechas en los carriles de giro (antes de la línea de parada)
-	var dd := d + 3.7
-	_flecha(c, Vector2(ct.x - dd, Vista3D.m(Entorno.centro_carril(Entorno.DERECHA, n - 1))), 0.0, false)
-	_flecha(c, Vector2(ct.x - dd, Vista3D.m(Entorno.centro_carril(Entorno.DERECHA, 0))), 0.0, true)
-	_flecha(c, Vector2(ct.x + dd, Vista3D.m(Entorno.centro_carril(Entorno.IZQUIERDA, n - 1))), PI, false)
-	_flecha(c, Vector2(ct.x + dd, Vista3D.m(Entorno.centro_carril(Entorno.IZQUIERDA, 0))), PI, true)
-	_flecha(c, Vector2(Vista3D.m(Entorno.centro_carril(Entorno.ABAJO, n - 1)), ct.y - dd), PI / 2.0, false)
-	_flecha(c, Vector2(Vista3D.m(Entorno.centro_carril(Entorno.ABAJO, 0)), ct.y - dd), PI / 2.0, true)
-	_flecha(c, Vector2(Vista3D.m(Entorno.centro_carril(Entorno.ARRIBA, n - 1)), ct.y + dd), -PI / 2.0, false)
-	_flecha(c, Vector2(Vista3D.m(Entorno.centro_carril(Entorno.ARRIBA, 0)), ct.y + dd), -PI / 2.0, true)
+	# Flechas de las maniobras permitidas, antes de la línea de parada de cada entrada
+	for d in range(4):
+		if not Entorno.entrada_activa(d):
+			continue
+		for carril in range(Entorno.carriles(d)):
+			var opciones := Entorno.maniobras_en_carril(d, carril)
+			if opciones.size() == 1 and opciones[0] == "recto":
+				continue
+			var cc := Vista3D.m(Entorno.centro_carril(d, carril))
+			var pos: Vector2
+			if d == Entorno.DERECHA:
+				pos = Vector2(ct.x - dh - 3.7, cc)
+			elif d == Entorno.IZQUIERDA:
+				pos = Vector2(ct.x + dh + 3.7, cc)
+			elif d == Entorno.ABAJO:
+				pos = Vector2(cc, ct.y - dv - 3.7)
+			else:
+				pos = Vector2(cc, ct.y + dv + 3.7)
+			_flecha(c, pos, Entorno.ANGULO_DIR[d], "recto" in opciones, "izquierda" in opciones, "derecha" in opciones)
 
 
 func _rect_m(r: Rect2) -> Rect2:
 	return Rect2(Vista3D.m(r.position.x), Vista3D.m(r.position.y), Vista3D.m(r.size.x), Vista3D.m(r.size.y))
 
 
-func _flecha(c: Constructor3D, pos: Vector2, rumbo: float, izquierda: bool) -> void:
-	## Flecha pintada: recto + giro a la derecha (carril del cordón) o a la izquierda (carril central).
+func _flecha(c: Constructor3D, pos: Vector2, rumbo: float, recto: bool, izq: bool, der: bool) -> void:
+	## Flecha pintada con las maniobras del carril: recto y/o giro a la izquierda y/o a la derecha.
 	## `rumbo` es el ángulo del sentido de marcha en el plano (+x = 0).
-	var lado := -1.0 if izquierda else 1.0
 	var col := Color(0.93, 0.93, 0.90)
 	var y := 0.013
 	var rot := Basis(Vector3.UP, -rumbo)
 	var p := func(x: float, z: float) -> Vector3:
 		return Vector3(pos.x, y, pos.y) + rot * Vector3(x, 0.0, z)
 	c.cara("marcas", p.call(-1.1, -0.11), p.call(0.4, -0.11), p.call(0.4, 0.11), p.call(-1.1, 0.11), col, Vector3.UP)
-	c.triangulo("marcas", p.call(0.4, -0.40), p.call(1.15, 0.0), p.call(0.4, 0.40), col, Vector3.UP)
-	c.cara("marcas", p.call(-0.35, 0.0), p.call(-0.05, lado * 0.0), p.call(-0.05, lado * 0.9), p.call(-0.35, lado * 0.9), col, Vector3.UP)
-	c.triangulo("marcas", p.call(-0.5, lado * 0.9), p.call(0.1, lado * 0.9), p.call(-0.2, lado * 1.4), col, Vector3.UP)
+	if recto:
+		c.triangulo("marcas", p.call(0.4, -0.40), p.call(1.15, 0.0), p.call(0.4, 0.40), col, Vector3.UP)
+	for lado in [-1.0, 1.0]:
+		if (lado < 0.0 and not izq) or (lado > 0.0 and not der):
+			continue
+		c.cara("marcas", p.call(-0.35, 0.0), p.call(-0.05, 0.0), p.call(-0.05, lado * 0.9), p.call(-0.35, lado * 0.9), col, Vector3.UP)
+		c.triangulo("marcas", p.call(-0.5, lado * 0.9), p.call(0.1, lado * 0.9), p.call(-0.2, lado * 1.4), col, Vector3.UP)
 
 
 func _construir_charcos() -> void:
@@ -485,16 +567,21 @@ func _construir_charcos() -> void:
 	var c := Constructor3D.new()
 	c.registrar("charco", _mat["charco"])
 	var ct := _centro()
-	var m := _mitad()
+	var mh := _mh()
+	var mv := _mv()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in range(34):
 		var horizontal := rng.randf() < 0.5
 		var p: Vector2
 		if horizontal:
-			p = Vector2(rng.randf_range(ct.x - 60.0, ct.x + 60.0), ct.y + rng.randf_range(-m + 1.0, m - 1.0))
+			var x_min: float = ct.x - mv - (55.0 if Entorno.existe("O") else 0.0)
+			var x_max: float = ct.x + mv + (55.0 if Entorno.existe("E") else 0.0)
+			p = Vector2(rng.randf_range(x_min, x_max), ct.y + rng.randf_range(-mh + 1.0, mh - 1.0))
 		else:
-			p = Vector2(ct.x + rng.randf_range(-m + 1.0, m - 1.0), rng.randf_range(ct.y - 40.0, ct.y + 40.0))
+			var z_min: float = ct.y - mh - (38.0 if Entorno.existe("N") else 0.0)
+			var z_max: float = ct.y + mh + (38.0 if Entorno.existe("S") else 0.0)
+			p = Vector2(ct.x + rng.randf_range(-mv + 1.0, mv - 1.0), rng.randf_range(z_min, z_max))
 		var rx := rng.randf_range(0.8, 2.2)
 		var rz := rng.randf_range(0.5, 1.2)
 		var centro := Vector3(p.x, 0.016, p.y)

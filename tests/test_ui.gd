@@ -39,7 +39,7 @@ func _initialize() -> void:
 	main.menu.clima_elegido.emit("lluvia")
 	_check(Ajustes.clima == "lluvia", "el menú cambia el clima")
 	main.menu.avenida_elegida.emit("ancha")
-	_check(Ajustes.tipo_avenida == "ancha" and Entorno.num_carriles() == 3, "el menú cambia la avenida")
+	_check(Ajustes.tipo_avenida == "ancha" and Entorno.carriles(0) == 3 and Entorno.carriles(2) == 3, "el menú cambia la avenida")
 	main.menu.iniciar.emit()
 	_check(not main.menu.visible, "INICIAR oculta el menú")
 	for i in range(3):
@@ -63,7 +63,7 @@ func _initialize() -> void:
 	_boton("vel_dec")
 	_check(absf(Ajustes.velocidad_multiplicador - 0.8) < 0.001, "botón - de velocidad")
 	_boton("dur_inc")
-	_check(absf(Ajustes.duracion_semaforo_segundos - 7.0) < 0.001, "botón + de duración del semáforo")
+	_check(absf(Ajustes.verde_h_s - 7.0) < 0.001 and absf(Ajustes.verde_v_s - 7.0) < 0.001, "botón + de duración del semáforo (ambas calles)")
 	_boton("giros")
 	_check(not Ajustes.giros_activados, "interruptor GIROS")
 	_boton("giros")
@@ -158,6 +158,42 @@ func _initialize() -> void:
 				dir.remove(f)
 	_check(archivos == 2, "E exporta un CSV y un JSON (%d archivos)" % archivos)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://tests/_tmp_reportes"))
+
+	# --- Editor de la intersección ---
+	_tecla(KEY_ESCAPE)
+	_check(main.menu.visible and not main.menu.en_editor, "Esc abre el menú principal")
+	main.menu._botones["editar"].pressed.emit()
+	_check(main.menu.en_editor and main.menu._editor.visible, "el botón abre el editor")
+	_check(main.menu.mouse_filter == Control.MOUSE_FILTER_IGNORE, "con el editor abierto el mouse llega a la cámara")
+	var ed: EditorInterseccion = main.menu._editor
+	var lh0: int = Ajustes.carriles_h
+	ed._botones["carriles_h_mas"].pressed.emit()
+	_check(Ajustes.carriles_h == mini(4, lh0 + 1), "el editor suma carriles a la calle horizontal")
+	_check(main._geometria_construida == Ajustes.firma_interseccion(), "el mundo 3D se reconstruyó con la nueva geometría")
+	for i in range(6):
+		ed._botones["carriles_v_menos"].pressed.emit()
+	_check(Ajustes.carriles_v == 1, "mínimo de un carril")
+	ed._botones["brazo_S"].pressed.emit()
+	_check(not Ajustes.brazos["S"] and Ajustes.descripcion_interseccion().contains("T sin S"), "quitar un brazo deja una T")
+	ed._botones["brazo_O"].pressed.emit()
+	_check(Ajustes.brazos["O"], "no se pueden quitar más de un brazo (mínimo 3)")
+	var fl: int = int(Ajustes.flujo["N"])
+	ed._botones["flujo_N_mas"].pressed.emit()
+	_check(int(Ajustes.flujo["N"]) == fl + 25, "el editor cambia el caudal de un brazo")
+	ed._botones["verde_h_mas"].pressed.emit()
+	_check(Ajustes.verde_h_s != Ajustes.verde_v_s, "cada calle tiene su verde")
+	for i in range(60):
+		main.sim.paso()
+	for i in range(3):
+		await process_frame
+	_check(main.sim.vehiculos.size() > 0, "la simulación corre sobre la intersección armada")
+	_tecla(KEY_ESCAPE)
+	_check(not main.menu.en_editor and main.menu.visible, "Esc cierra el editor y vuelve al menú")
+	main.menu._botones["editar"].pressed.emit()
+	ed._botones["restablecer"].pressed.emit()
+	_check(Ajustes.carriles_h == 2 and Ajustes.carriles_v == 2 and Ajustes.brazos["S"], "RESTABLECER vuelve a la cruz 2x2")
+	ed._botones["listo"].pressed.emit()
+	_check(not main.menu.en_editor and main.menu.visible, "LISTO vuelve al menú")
 
 	# --- Esc vuelve al menú ---
 	Ajustes.cfg["reportes"]["auto_exportar"] = false

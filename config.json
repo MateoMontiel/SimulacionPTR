@@ -12,6 +12,14 @@
     "duracion_semaforo_s": 6.0,
     "escala_px_por_metro": 15.0
   },
+  "interseccion": {
+    "carriles_h": 2,
+    "carriles_v": 2,
+    "brazos": {"O": true, "E": true, "N": true, "S": true},
+    "flujo": {"O": 100, "E": 100, "N": 100, "S": 100},
+    "verde_h_s": 6.0,
+    "verde_v_s": 6.0
+  },
   "idm": {
     "s0": 35.0,
     "T_frames": 20.0,

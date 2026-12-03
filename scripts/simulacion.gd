@@ -46,7 +46,6 @@ func _init() -> void:
 func reiniciar() -> void:
 	exportar_si_corresponde()
 
-	var n := Entorno.num_carriles()
 	for v: Vehiculo in vehiculos:
 		v.queue_free()
 	vehiculos = []
@@ -54,19 +53,13 @@ func reiniciar() -> void:
 	efectos.limpiar()
 	Vehiculo.eventos.clear()
 
-	# --- Generación inicial de vehículos en los 4 sentidos ---
-	for c_idx in range(n):                                 # hacia la DERECHA
-		for i in range(7):
-			_agregar(Vehiculo.new(-150.0 - i * randf_range(180.0, 290.0), 0.0, Entorno.DERECHA, c_idx))
-	for c_idx in range(n):                                 # hacia la IZQUIERDA
-		for i in range(7):
-			_agregar(Vehiculo.new(Ajustes.ANCHO + 150.0 + i * randf_range(180.0, 290.0), 0.0, Entorno.IZQUIERDA, c_idx))
-	for c_idx in range(n):                                 # hacia ABAJO
-		for i in range(6):
-			_agregar(Vehiculo.new(0.0, -150.0 - i * randf_range(200.0, 310.0), Entorno.ABAJO, c_idx))
-	for c_idx in range(n):                                 # hacia ARRIBA
-		for i in range(6):
-			_agregar(Vehiculo.new(0.0, Ajustes.ALTO + 150.0 + i * randf_range(200.0, 310.0), Entorno.ARRIBA, c_idx))
+	# --- Generación inicial: por cada dirección que tiene entrada, en cada uno de sus carriles ---
+	for d in Entorno.direcciones_activas():
+		var peso := float(Ajustes.flujo[Entorno.BRAZO_ENTRADA[d]]) / 100.0
+		var cantidad := maxi(1, roundi((7 if d < 2 else 6) * peso))
+		for c_idx in range(Entorno.carriles(d)):
+			for i in range(cantidad):
+				_agregar(_vehiculo_inicial(d, c_idx, i))
 
 	semaforo = Semaforo.new()
 	peatones.limpiar()
@@ -74,6 +67,17 @@ func reiniciar() -> void:
 	stats.reiniciar()
 	_programar_ambulancia()
 	entorno_cambio.emit()
+
+
+func _vehiculo_inicial(d: int, carril: int, i: int) -> Vehiculo:
+	## Vehículo de la población inicial: en fila, fuera de la pantalla, esperando para entrar.
+	if d == Entorno.DERECHA:
+		return Vehiculo.new(-150.0 - i * randf_range(180.0, 290.0), 0.0, d, carril)
+	if d == Entorno.IZQUIERDA:
+		return Vehiculo.new(Ajustes.ANCHO + 150.0 + i * randf_range(180.0, 290.0), 0.0, d, carril)
+	if d == Entorno.ABAJO:
+		return Vehiculo.new(0.0, -150.0 - i * randf_range(200.0, 310.0), d, carril)
+	return Vehiculo.new(0.0, Ajustes.ALTO + 150.0 + i * randf_range(200.0, 310.0), d, carril)
 
 
 func _agregar(v: Vehiculo) -> void:
@@ -100,9 +104,16 @@ func cambiar_clima(clima_nuevo: String) -> void:
 
 
 func cambiar_avenida(tipo: String) -> void:
+	## Preset de intersección: "estrecha" (cruz 2x2) o "ancha" (cruz 3x3).
 	if Ajustes.tipo_avenida != tipo:
-		Ajustes.tipo_avenida = tipo
+		Ajustes.aplicar_preset(tipo)
 		reiniciar()
+
+
+func aplicar_interseccion() -> void:
+	## Se llama cuando el editor cambió la intersección: la valida y arranca de nuevo sobre ella.
+	Ajustes.normalizar_interseccion()
+	reiniciar()
 
 
 func alternar_noche() -> void:
@@ -125,8 +136,8 @@ func spawnear_ambulancia() -> bool:
 			return false
 	# Si el carril elegido no tiene lugar libre en la entrada, se prueba con otro
 	for _intento in range(8):
-		var direccion: int = randi() % 4
-		var carril := randi() % Entorno.num_carriles()
+		var direccion: int = Entorno.elegir_direccion_entrada()
+		var carril := randi() % Entorno.carriles(direccion)
 		var amb := Vehiculo.new(0.0, 0.0, direccion, carril, "ambulancia")
 		if amb.colocar_en_entrada(vehiculos, randf_range(220.0, 320.0)):
 			_agregar(amb)
@@ -223,7 +234,8 @@ func _reciclar_vehiculos() -> void:
 func _spawnear_si_faltan() -> void:
 	if vehiculos.size() >= Ajustes.target_vehiculos or frames % 15 != 0:
 		return
-	var v := Vehiculo.new(0.0, 0.0, randi() % 4, randi() % Entorno.num_carriles())
+	var d := Entorno.elegir_direccion_entrada()
+	var v := Vehiculo.new(0.0, 0.0, d, randi() % Entorno.carriles(d))
 	if v.colocar_en_entrada(vehiculos, randf_range(150.0, 300.0)):
 		_agregar(v)
 	else:

@@ -14,7 +14,7 @@ func _initialize() -> void:
 	var main: Node = escena.instantiate()
 	root.add_child(main)
 	await process_frame
-	Ajustes.tipo_avenida = avenida
+	_aplicar_geometria(avenida)
 	Ajustes.clima = clima
 	Ajustes.noche = noche
 	Ajustes.target_vehiculos = autos
@@ -58,3 +58,18 @@ func _initialize() -> void:
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
 	quit()
+
+
+func _aplicar_geometria(txt: String) -> void:
+	## "estrecha", "ancha" o "HxV[:brazos]" (por ejemplo "2x3:OEN" = T sin brazo sur).
+	if "x" in txt and not (txt in ["estrecha", "ancha"]):
+		var partes := txt.split(":")
+		var hv := partes[0].split("x")
+		Ajustes.carriles_h = clampi(int(hv[0]), 1, 4)
+		Ajustes.carriles_v = clampi(int(hv[1]), 1, 4)
+		var brazos: String = partes[1] if partes.size() > 1 else "ONES"
+		for b in Ajustes.NOMBRES_BRAZOS:
+			Ajustes.brazos[b] = b in brazos
+		Ajustes.normalizar_interseccion()
+	else:
+		Ajustes.aplicar_preset(txt)

@@ -58,17 +58,21 @@ func reconstruir() -> void:
 	_cabezas.clear()
 	_peatones.clear()
 	var ct := Vista3D.centro_mundo()
-	var off := Vista3D.m(Entorno.mitad_calle()) + 2.0
-	# [posición, 0 = controla la calle horizontal / 1 = la vertical, giro del cabezal para mirar al tránsito]
+	var ox := Vista3D.m(Entorno.mitad_v()) + 2.0       # separación lateral al centro (calle vertical)
+	var oz := Vista3D.m(Entorno.mitad_h()) + 2.0       # ... y (calle horizontal)
+	# [posición, 0 = controla la calle horizontal / 1 = la vertical, giro del cabezal para mirar al tránsito, brazo]
 	var datos := [
-		[Vector3(ct.x - off, 0, ct.z + off), 0, PI],            # derecha (viene del oeste): mira al oeste
-		[Vector3(ct.x + off, 0, ct.z - off), 0, 0.0],           # izquierda (viene del este): mira al este
-		[Vector3(ct.x - off, 0, ct.z - off), 1, PI / 2.0],      # abajo (viene del norte): mira al norte
-		[Vector3(ct.x + off, 0, ct.z + off), 1, -PI / 2.0],     # arriba (viene del sur): mira al sur
+		[Vector3(ct.x - ox, 0, ct.z + oz), 0, PI, "O"],            # derecha (viene del oeste): mira al oeste
+		[Vector3(ct.x + ox, 0, ct.z - oz), 0, 0.0, "E"],           # izquierda (viene del este): mira al este
+		[Vector3(ct.x - ox, 0, ct.z - oz), 1, PI / 2.0, "N"],      # abajo (viene del norte): mira al norte
+		[Vector3(ct.x + ox, 0, ct.z + oz), 1, -PI / 2.0, "S"],     # arriba (viene del sur): mira al sur
 	]
 	for d in datos:
-		_crear_cabezal(d[0], d[1], d[2])
+		if Entorno.existe(d[3]):
+			_crear_cabezal(d[0], d[1], d[2])
 	for nombre in ["O", "E", "N", "S"]:
+		if not Entorno.existe(nombre):
+			continue
 		var r := Entorno.rect_cruce(nombre)
 		var rm := Rect2(Vista3D.m(r.position.x), Vista3D.m(r.position.y), Vista3D.m(r.size.x), Vista3D.m(r.size.y))
 		if nombre == "O" or nombre == "E":

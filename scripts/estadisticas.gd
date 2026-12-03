@@ -124,7 +124,7 @@ func muestrear(sim: Simulacion) -> void:
 		"semaforo_h": sim.semaforo.horizontal,
 		"semaforo_v": sim.semaforo.vertical,
 		"clima": Ajustes.clima,
-		"avenida": Ajustes.tipo_avenida,
+		"avenida": Ajustes.descripcion_interseccion(),
 	})
 	_salidas_previas = total
 
@@ -186,10 +186,15 @@ static func _suma(valores: Array) -> float:
 func _config_usada() -> Dictionary:
 	return {
 		"clima_final": Ajustes.clima,
-		"avenida_final": Ajustes.tipo_avenida,
+		"avenida_final": Ajustes.descripcion_interseccion(),
 		"vehiculos_objetivo": Ajustes.target_vehiculos,
 		"velocidad_multiplicador": Ajustes.velocidad_multiplicador,
-		"duracion_semaforo_s": Ajustes.duracion_semaforo_segundos,
+		"verde_horizontal_s": Ajustes.verde_h_s,
+		"verde_vertical_s": Ajustes.verde_v_s,
+		"carriles_horizontal": Ajustes.carriles_h,
+		"carriles_vertical": Ajustes.carriles_v,
+		"brazos": Ajustes.brazos.duplicate(),
+		"caudal_por_brazo_pct": Ajustes.flujo.duplicate(),
 		"giros": Ajustes.giros_activados,
 		"peatones": Ajustes.peatones_activados,
 		"ambulancias": Ajustes.ambulancias_activadas,

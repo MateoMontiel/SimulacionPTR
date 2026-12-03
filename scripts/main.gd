@@ -17,7 +17,7 @@ var hud: Hud
 var menu: Menu
 
 var _capa_ui: CanvasLayer
-var _avenida_construida: String = ""
+var _geometria_construida: String = ""
 var _der: bool = false
 var _cen: bool = false
 var _izq: bool = false
@@ -64,8 +64,10 @@ func _ready() -> void:
 	menu.avenida_elegida.connect(func(t: String) -> void:
 		sim.cambiar_avenida(t)
 		menu.actualizar())
+	menu.interseccion_editada.connect(_al_editar_interseccion)
+	menu.editor_visible.connect(func(abierto: bool) -> void: hud.visible = not abierto)
 
-	_avenida_construida = Ajustes.tipo_avenida
+	_geometria_construida = Ajustes.firma_interseccion()
 	hud.set_camara(CamaraRig.NOMBRES[rig.modo])
 	var args := _leer_args()
 	if args.has("captura"):
@@ -88,7 +90,9 @@ func _notification(que: int) -> void:
 # --------------------------------------------------
 # Modo captura (pruebas): godot --path . -- --captura=ruta.png --cuadros=1800 --clima=lluvia ...
 # Opciones: --captura= --cuadros= --clima= --avenida= --noche --semilla= --hud=0|1|2 --grafico=0..3
-#           --autos= --menu --camara=orbital|cenital|seguir|conductor --yaw= --pitch= --dist= --foco=x,z
+#           --autos= --menu --editor --camara=orbital|cenital|seguir|conductor --yaw= --pitch= --dist= --foco=x,z
+#           --lh= --lv= (carriles por sentido, 1-4)  --brazos=ONES (letras de los brazos que existen)
+#           --flujo=O,E,N,S (porcentajes)  --verde=h,v (segundos)
 # --------------------------------------------------
 func _leer_args() -> Dictionary:
 	var d := {}
@@ -101,19 +105,32 @@ func _leer_args() -> Dictionary:
 
 func _capturar(args: Dictionary) -> void:
 	_modo_captura = true
-	if not args.has("menu"):
+	if not args.has("menu") and not args.has("editor"):
 		menu.hide()
 	seed(int(args.get("semilla", "7")))
 	if args.has("clima"):
 		Ajustes.clima = args["clima"]
 	if args.has("avenida"):
-		Ajustes.tipo_avenida = args["avenida"]
+		Ajustes.aplicar_preset(args["avenida"])
+	if args.has("lh"):
+		Ajustes.carriles_h = clampi(int(args["lh"]), 1, 4)
+	if args.has("lv"):
+		Ajustes.carriles_v = clampi(int(args["lv"]), 1, 4)
+	if args.has("brazos"):
+		for b in Ajustes.NOMBRES_BRAZOS:
+			Ajustes.brazos[b] = b in String(args["brazos"]).to_upper()
+	if args.has("flujo"):
+		var fl: PackedStringArray = args["flujo"].split(",")
+		for i in range(mini(4, fl.size())):
+			Ajustes.flujo[Ajustes.NOMBRES_BRAZOS[i]] = int(fl[i])
+	if args.has("verde"):
+		var vd: PackedStringArray = args["verde"].split(",")
+		Ajustes.verde_h_s = float(vd[0])
+		Ajustes.verde_v_s = float(vd[vd.size() - 1])
+	Ajustes.normalizar_interseccion()
 	Ajustes.noche = args.has("noche")
 	Ajustes.target_vehiculos = int(args.get("autos", "24"))
-	if Ajustes.tipo_avenida != _avenida_construida:
-		_avenida_construida = Ajustes.tipo_avenida
-		mundo.reconstruir()
-		semaforos.reconstruir()
+	_reconstruir_si_cambio()
 	sim.reiniciar()
 	for i in range(int(args.get("cuadros", "1200"))):
 		sim.paso()
@@ -124,6 +141,8 @@ func _capturar(args: Dictionary) -> void:
 	hud.cambiar_grafico(int(args.get("grafico", "0")))
 	_aplicar_ambiente(true)
 	rig.centrar()
+	if args.has("editor"):
+		menu.abrir_editor()
 	if args.has("yaw"):
 		rig.yaw = deg_to_rad(float(args["yaw"]))
 	if args.has("pitch"):
@@ -157,11 +176,23 @@ func _capturar(args: Dictionary) -> void:
 # Ambiente
 # --------------------------------------------------
 func _al_cambiar_entorno() -> void:
-	if Ajustes.tipo_avenida != _avenida_construida:
-		_avenida_construida = Ajustes.tipo_avenida
+	_reconstruir_si_cambio()
+	_aplicar_ambiente()
+
+
+func _reconstruir_si_cambio() -> void:
+	## El mundo 3D sólo se vuelve a armar cuando cambia la geometría (carriles o brazos).
+	var firma := Ajustes.firma_interseccion()
+	if firma != _geometria_construida:
+		_geometria_construida = firma
 		mundo.reconstruir()
 		semaforos.reconstruir()
-	_aplicar_ambiente()
+
+
+func _al_editar_interseccion() -> void:
+	## El editor del menú cambió algo: se valida y se arranca de nuevo sobre la nueva intersección.
+	sim.aplicar_interseccion()
+	menu.actualizar()
 
 
 func _aplicar_ambiente(inmediato: bool = false) -> void:
@@ -177,6 +208,8 @@ func _aplicar_ambiente(inmediato: bool = false) -> void:
 # Entrada
 # --------------------------------------------------
 func _iniciar() -> void:
+	if menu.en_editor:
+		menu.cerrar_editor()
 	menu.hide()
 	Ajustes.pausado = false
 	sim.reiniciar()
@@ -224,6 +257,8 @@ func _tecla(codigo: Key) -> void:
 	if menu.visible:
 		if codigo == KEY_ENTER or codigo == KEY_KP_ENTER:
 			_iniciar()
+		elif codigo == KEY_ESCAPE and menu.en_editor:
+			menu.cerrar_editor()
 		return
 	match codigo:
 		KEY_ESCAPE:
@@ -281,9 +316,9 @@ func _al_pedido(accion: String) -> void:
 	elif accion == "vel:+":
 		Ajustes.velocidad_multiplicador = minf(3.0, Ajustes.velocidad_multiplicador + 0.2)
 	elif accion == "dur:-":
-		Ajustes.duracion_semaforo_segundos = maxf(2.0, Ajustes.duracion_semaforo_segundos - 1.0)
+		_cambiar_verde(-1.0)
 	elif accion == "dur:+":
-		Ajustes.duracion_semaforo_segundos = minf(20.0, Ajustes.duracion_semaforo_segundos + 1.0)
+		_cambiar_verde(1.0)
 	elif accion == "toggle:giros":
 		Ajustes.giros_activados = not Ajustes.giros_activados
 		if Ajustes.giros_activados:
@@ -312,3 +347,10 @@ func _al_pedido(accion: String) -> void:
 		sim.exportar()
 	elif accion == "menu":
 		_mostrar_menu()
+
+
+func _cambiar_verde(delta: float) -> void:
+	## El HUD mueve el verde de las dos calles a la vez (el editor permite distinguirlas).
+	Ajustes.verde_h_s = clampf(Ajustes.verde_h_s + delta, 2.0, 30.0)
+	Ajustes.verde_v_s = clampf(Ajustes.verde_v_s + delta, 2.0, 30.0)
+	Ajustes.duracion_semaforo_segundos = Ajustes.verde_h_s

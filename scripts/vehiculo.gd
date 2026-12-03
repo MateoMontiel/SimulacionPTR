@@ -95,18 +95,18 @@ func _init(px: float = 0.0, py: float = 0.0, dir: int = 0, carril: int = 0, tipo
 	velocidad = velocidad_base_max
 	velocidad_anterior = velocidad
 
+	propenso_rojo = randf() < Ajustes.c_prob_rojo
+	_reiniciar_estado()          # puede cambiar el carril (giro obligatorio): va antes de ubicarlo
+
 	# Posicionar correctamente el vehículo en su carril sin teletransportación
 	if Entorno.es_horizontal(direccion):
 		x = px
-		y = obtener_coordenadas_carril(direccion, carril)
+		y = obtener_coordenadas_carril(direccion, carril_actual)
 	else:
-		x = obtener_coordenadas_carril(direccion, carril)
+		x = obtener_coordenadas_carril(direccion, carril_actual)
 		y = py
 	y_inicio = y
 	x_inicio = x
-
-	propenso_rojo = randf() < Ajustes.c_prob_rojo
-	_reiniciar_estado()
 
 
 # ------------------------------------------------------
@@ -160,14 +160,30 @@ func _reiniciar_estado() -> void:
 
 
 func asignar_maniobra() -> void:
-	## Decide si el vehículo girará en la intersección (sólo desde el carril adecuado).
+	## Decide si el vehículo girará en la intersección. Sólo se gira desde el carril adecuado y hacia
+	## un brazo que exista. Si no hay salida recta (brazo terminal de una "T") el giro es obligatorio
+	## y el vehículo se pasa al carril de la vuelta que le toca.
 	giro = ""
+	var n := Entorno.carriles(direccion)
+	if carril_actual >= n:
+		carril_actual = n - 1
+		carril_target = carril_actual
+	var opciones := Entorno.maniobras_en_carril(direccion, carril_actual)
+	if not Entorno.puede_recto(direccion):
+		# giro obligatorio: se elige entre las vueltas que admite su carril
+		var vueltas: Array[String] = []
+		for o in opciones:
+			if o != "recto":
+				vueltas.append(o)
+		if vueltas.is_empty():
+			return
+		giro = vueltas[randi() % vueltas.size()]
+		return
 	if prioridad or not Ajustes.giros_activados:
 		return
-	var n := Entorno.num_carriles()
-	if carril_actual == n - 1 and randf() < minf(0.9, Ajustes.g_prob_der * n):
+	if "derecha" in opciones and randf() < minf(0.9, Ajustes.g_prob_der * n):
 		giro = "derecha"
-	elif carril_actual == 0 and randf() < minf(0.9, Ajustes.g_prob_izq * n):
+	elif "izquierda" in opciones and randf() < minf(0.9, Ajustes.g_prob_izq * n):
 		giro = "izquierda"
 
 
@@ -217,7 +233,8 @@ func reciclar(vehiculos: Array) -> void:
 	## Reutiliza el vehículo como uno nuevo que entra por el borde de la pantalla.
 	if not prioridad:
 		_configurar_tipo("")
-	carril_actual = randi() % Entorno.num_carriles()
+		direccion = Entorno.elegir_direccion_entrada()      # entra por el brazo que toque según los caudales
+	carril_actual = randi() % Entorno.carriles(direccion)
 	carril_target = carril_actual
 	velocidad = velocidad_base_max
 	propenso_rojo = randf() < Ajustes.c_prob_rojo
@@ -266,12 +283,12 @@ func distancia_a_interseccion() -> float:
 	## Distancia al borde de la intersección (negativa si ya entró o la pasó).
 	var c := centro()
 	return (Entorno.progreso(direccion, Entorno.centro_x(), Entorno.centro_y())
-			- Entorno.progreso(direccion, c.x, c.y) - Entorno.mitad_calle())
+			- Entorno.progreso(direccion, c.x, c.y) - Entorno.semi_cruce(direccion))
 
 
 func _dist_linea_parada() -> float:
 	## Distancia del paragolpes delantero a la línea de parada (negativa si ya la cruzó).
-	var D := Entorno.dist_parada()
+	var D := Entorno.dist_parada(direccion)
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	if direccion == Entorno.DERECHA:
@@ -311,7 +328,7 @@ func evaluar_cambio_carril(vehiculos: Array, evitar: int = -1) -> void:
 		return
 
 	# Carriles contiguos disponibles
-	var n := Entorno.num_carriles()
+	var n := Entorno.carriles(direccion)
 	var candidatos: Array[int] = []
 	for c in [carril_actual - 1, carril_actual + 1]:
 		if c >= 0 and c < n and c != evitar:
@@ -433,7 +450,7 @@ func _cruce_bloqueado_adelante(lider_dist: float, lider_speed: float, dist_linea
 	## vehículo atravesado en la intersección y bloquearía a la otra calle.
 	if giro != "" or lider_dist >= 1000.0 or lider_speed > 1.0:
 		return false
-	var libre_necesario := (dist_linea + Entorno.MARGEN_PARADA + 2.0 * Entorno.mitad_calle()
+	var libre_necesario := (dist_linea + Entorno.MARGEN_PARADA + 2.0 * Entorno.semi_cruce(direccion)
 			+ 45.0 + ancho + 10.0)
 	return lider_dist < libre_necesario
 
@@ -515,7 +532,6 @@ func _ambulancia_detras(ambulancias: Array) -> Vehiculo:
 
 func _debe_ceder_a_sirena(ambulancias: Array) -> bool:
 	## Una ambulancia en marcha cruza por la calle perpendicular: hay que dejarle la intersección.
-	var m := Entorno.mitad_calle()
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	var yo_horizontal := Entorno.es_horizontal(direccion)
@@ -526,7 +542,7 @@ func _debe_ceder_a_sirena(ambulancias: Array) -> bool:
 			continue
 		var ac := a.centro()
 		var faltante := Entorno.progreso(a.direccion, cx0, cy0) - Entorno.progreso(a.direccion, ac.x, ac.y)
-		if faltante > -m - 30.0 and faltante < Ajustes.amb_radio:
+		if faltante > -Entorno.semi_cruce(a.direccion) - 30.0 and faltante < Ajustes.amb_radio:
 			return true
 	return false
 
@@ -539,7 +555,7 @@ func _senal_de_giro() -> String:
 
 
 func _carril_salida() -> int:
-	return Entorno.num_carriles() - 1 if giro == "derecha" else 0
+	return Entorno.carriles(_destino_giro()) - 1 if giro == "derecha" else 0
 
 
 func _destino_giro() -> int:
@@ -549,7 +565,8 @@ func _destino_giro() -> int:
 func _puntos_giro() -> Array:
 	## Puntos de control (inicio, control, fin) de la curva de Bézier, en coordenadas de centro.
 	var dest := _destino_giro()
-	var M := Entorno.mitad_calle()
+	var m_ent := Entorno.semi_cruce(direccion)      # medio cruce a lo largo del avance
+	var m_sal := Entorno.semi_cruce(dest)           # medio cruce a lo largo de la salida
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	var ext := 36.0 if giro == "derecha" else 0.0   # los giros cerrados arrancan antes de la intersección
@@ -560,17 +577,17 @@ func _puntos_giro() -> Array:
 	var p1: Vector2
 	var p2: Vector2
 	if Entorno.es_horizontal(direccion):
-		var borde := cx0 - M if direccion == Entorno.DERECHA else cx0 + M
+		var borde := cx0 - m_ent if direccion == Entorno.DERECHA else cx0 + m_ent
 		p0 = Vector2(borde - ext * sgn, ce)
 		p1 = Vector2(cs, ce)
-		var borde_s := cy0 + M if dest == Entorno.ABAJO else cy0 - M
+		var borde_s := cy0 + m_sal if dest == Entorno.ABAJO else cy0 - m_sal
 		var sgn_s := 1.0 if dest == Entorno.ABAJO else -1.0
 		p2 = Vector2(cs, borde_s + ext * sgn_s)
 	else:
-		var borde2 := cy0 - M if direccion == Entorno.ABAJO else cy0 + M
+		var borde2 := cy0 - m_ent if direccion == Entorno.ABAJO else cy0 + m_ent
 		p0 = Vector2(ce, borde2 - ext * sgn)
 		p1 = Vector2(ce, cs)
-		var borde_s2 := cx0 + M if dest == Entorno.DERECHA else cx0 - M
+		var borde_s2 := cx0 + m_sal if dest == Entorno.DERECHA else cx0 - m_sal
 		var sgn_s2 := 1.0 if dest == Entorno.DERECHA else -1.0
 		p2 = Vector2(borde_s2 + ext * sgn_s2, cs)
 	return [p0, p1, p2]
@@ -771,7 +788,7 @@ func _sortear_distraccion(lluvia: bool) -> bool:
 # ------------------------------------------------------
 func _cerca_del_cruce() -> bool:
 	var d := distancia_a_interseccion()
-	return d > -(2.0 * Entorno.mitad_calle() + 80.0) and d < 140.0
+	return d > -(2.0 * Entorno.semi_cruce(direccion) + 80.0) and d < 140.0
 
 
 func mover(semaforo: Semaforo, vehiculos: Array, peatones: Array, ambulancias: Array, giradores: Array) -> void:
@@ -788,7 +805,7 @@ func mover(semaforo: Semaforo, vehiculos: Array, peatones: Array, ambulancias: A
 		_mover_chocado()
 		return
 
-	if not Ajustes.giros_activados and giro != "" and not girando:
+	if not Ajustes.giros_activados and giro != "" and not girando and Entorno.puede_recto(direccion):
 		giro = ""
 
 	# 1. Cambio de carril (transición lateral suave)

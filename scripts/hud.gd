@@ -336,7 +336,7 @@ func _process(delta: float) -> void:
 	if modo == 0:
 		_valores["caudal"].text = "Autos %d" % Ajustes.target_vehiculos
 		_valores["vel"].text = "Vel %.1fx" % Ajustes.velocidad_multiplicador
-		_valores["dur"].text = "Sem %ds" % roundi(Ajustes.duracion_semaforo_segundos)
+		_valores["dur"].text = ("Sem %ds" % roundi(Ajustes.verde_h_s)) if is_equal_approx(Ajustes.verde_h_s, Ajustes.verde_v_s) else ("Sem %d/%ds" % [roundi(Ajustes.verde_h_s), roundi(Ajustes.verde_v_s)])
 		_botones["pausa"]["boton"].text = "REANUDAR" if Ajustes.pausado else "PAUSAR"
 		_botones["pausa"]["on"] = AMARILLO if Ajustes.pausado else ROJO
 		_botones["pausa"]["activo"] = null

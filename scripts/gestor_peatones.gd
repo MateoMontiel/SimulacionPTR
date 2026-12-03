@@ -36,7 +36,11 @@ func actualizar(semaforo: Semaforo, vehiculos: Array) -> void:
 
 	if lista.size() < Ajustes.p_max:
 		if randf() < Ajustes.p_por_min / 60.0 / Ajustes.FPS:
-			var p := Peaton.new(Peaton.CRUCES_NOMBRES[randi() % 4], 1 if randf() < 0.5 else -1)
+			var existentes: Array[String] = []
+			for nombre in Peaton.CRUCES_NOMBRES:
+				if Entorno.existe(nombre):
+					existentes.append(nombre)
+			var p := Peaton.new(existentes[randi() % existentes.size()], 1 if randf() < 0.5 else -1)
 			lista.append(p)
 			if contenedor != null:
 				contenedor.add_child(p)
