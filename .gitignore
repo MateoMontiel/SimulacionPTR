@@ -1,0 +1,7 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Reportes exportados por la simulacion
+/reportes/
+/tests/_tmp_reportes/
