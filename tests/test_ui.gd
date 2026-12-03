@@ -100,15 +100,48 @@ func _initialize() -> void:
 	_check(Ajustes.noche, "N activa la noche")
 	_tecla(KEY_N)
 
-	# --- Cámara ---
-	var zoom_antes: float = main._zoom
-	var rueda := InputEventMouseButton.new()
-	rueda.button_index = MOUSE_BUTTON_WHEEL_UP
-	rueda.pressed = true
-	main._unhandled_input(rueda)
-	_check(main._zoom > zoom_antes, "la rueda del mouse hace zoom")
+	# --- Cámara 3D ---
+	for i in range(900):          # que ya haya vehículos en pantalla para poder seguirlos
+		main.sim.paso()
+	var rig: CamaraRig = main.rig
+	_check(rig.modo == CamaraRig.Modo.ORBITAL, "la cámara arranca en modo orbital")
+	var dist_antes: float = rig.distancia
+	rig.rueda(true)
+	_check(rig.distancia < dist_antes, "la rueda del mouse acerca la cámara")
+	rig.girar(Vector2(40, 0))
+	_check(absf(rig.yaw - deg_to_rad(20.0)) > 0.01, "arrastrar con el botón derecho gira la cámara")
 	_tecla(KEY_F)
-	_check(is_equal_approx(main._zoom, 1.0), "F centra la cámara")
+	_check(is_equal_approx(rig.distancia, 62.0), "F centra la cámara")
+	_tecla(KEY_V)
+	_check(rig.modo == CamaraRig.Modo.CENITAL, "V pasa a la cámara cenital")
+	_tecla(KEY_3)
+	_check(rig.modo == CamaraRig.Modo.SEGUIR and rig.seleccion != null, "3 sigue a un vehículo")
+	var antes_sel: Vehiculo = rig.seleccion
+	_tecla(KEY_TAB)
+	_check(rig.seleccion != antes_sel and rig.seleccion.seleccionado and not antes_sel.seleccionado, "Tab pasa al siguiente vehículo")
+	_tecla(KEY_4)
+	_check(rig.modo == CamaraRig.Modo.CONDUCTOR, "4 pone la cámara en primera persona")
+	for i in range(5):
+		await process_frame
+	_check(rig.camara.global_position.is_finite(), "la cámara del conductor tiene una posición válida")
+	_boton("camara")
+	_check(rig.modo == CamaraRig.Modo.ORBITAL, "el botón CÁMARA cicla los modos")
+	_check(main.hud._botones["camara"]["boton"].text.contains("ORBITAL"), "el botón muestra el modo de cámara")
+	_tecla(KEY_1)
+	# el vehículo seguido sale del mapa: la cámara debe volver sola a orbital
+	_tecla(KEY_3)
+	rig.seleccion.eliminar = true
+	for i in range(3):
+		await process_frame
+	_check(rig.modo == CamaraRig.Modo.ORBITAL, "si desaparece el vehículo seguido, vuelve a orbital")
+	# y si el vehículo seguido se libera de verdad (sale del mapa), no debe haber errores
+	_tecla(KEY_3)
+	var liberado: Vehiculo = rig.seleccion
+	main.sim.vehiculos.erase(liberado)
+	liberado.free()
+	for i in range(4):
+		await process_frame
+	_check(rig.modo == CamaraRig.Modo.ORBITAL, "si se libera el vehículo seguido, la cámara vuelve a orbital sin errores")
 
 	# --- Simulación, estadísticas y exportación ---
 	for i in range(15 * Ajustes.FPS):

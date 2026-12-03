@@ -29,16 +29,11 @@ func _initialize() -> void:
 	for p in pruebas:
 		var antes := _fallas
 		await p.call()
+		if _fallas != antes:
+			_pruebas_falladas += 1
 		print("  %s  %s" % ["OK    " if _fallas == antes else "FALLO ", p.get_method()])
-	print("\n%d/%d pruebas correctas" % [pruebas.size() - _contar_pruebas_falladas(), pruebas.size()])
+	print("\n%d/%d pruebas correctas" % [pruebas.size() - _pruebas_falladas, pruebas.size()])
 	quit(1 if _fallas > 0 else 0)
-
-
-var _pruebas_falladas: int = 0
-
-
-func _contar_pruebas_falladas() -> int:
-	return mini(_fallas, 99)
 
 
 func _check(condicion: bool, mensaje: String) -> void:
@@ -196,11 +191,11 @@ func test_el_vehiculo_frena_ante_un_peaton_en_su_carril() -> void:
 	var v := Vehiculo.new(r.position.x - 300.0, 0.0, Entorno.DERECHA, 0)
 	var p := Peaton.new("O", 1)
 	p.estado = "cruzando"
-	p.position = Vector2(r.get_center().x, Entorno.centro_carril(Entorno.DERECHA, 0))
+	p.pos = Vector2(r.get_center().x, Entorno.centro_carril(Entorno.DERECHA, 0))
 	for _i in range(400):
 		v.mover(s, [v], [p], [], [])
 	_check(v.velocidad < 0.2, "el vehículo debería haberse detenido")
-	_check(v.x + v.ancho < p.position.x, "no debe pasar por encima del peatón")
+	_check(v.x + v.ancho < p.pos.x, "no debe pasar por encima del peatón")
 	_estado_limpio()
 
 

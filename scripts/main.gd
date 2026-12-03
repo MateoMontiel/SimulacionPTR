@@ -1,40 +1,37 @@
-extends Node2D
-## Escena principal: arma el mundo, la simulación, el HUD y el menú; maneja la cámara, el ambiente
-## (día / noche / lluvia) y el teclado.
+extends Node3D
+## Escena principal 3D: arma el ambiente, el mundo, la simulación, los semáforos, la cámara y la
+## interfaz (HUD y menú en 2D por encima), y maneja el mouse y el teclado.
 ##
-## Atajos: Espacio pausa · H HUD · G gráficos · E exportar · C provocar choque · A ambulancia ·
-##         N noche · R reiniciar · F centrar cámara · Esc menú · rueda: zoom · botón derecho/central: mover
-
-const ZOOM_MIN := 0.8
-const ZOOM_MAX := 2.6
-const COLOR_DIA := Color(1.0, 1.0, 1.0)
-const COLOR_DIA_LLUVIA := Color(0.78, 0.83, 0.92)
-const COLOR_NOCHE := Color(0.17, 0.20, 0.36)
-const COLOR_NOCHE_LLUVIA := Color(0.14, 0.16, 0.29)
+## Teclado:  Espacio pausa · H HUD · G gráficos · E exportar · C provocar choque · A ambulancia ·
+##           N noche · R reiniciar · V cambiar de cámara · 1-4 elegir cámara · Tab siguiente
+##           vehículo · F centrar la cámara · Esc menú
+## Mouse:    rueda = zoom · botón derecho = girar · botón central (o Mayús + derecho) = mover ·
+##           clic sobre un vehículo = seguirlo
 
 var sim: Simulacion
 var mundo: Mundo
 var semaforos: SemaforosVista
-var camara: Camera2D
-var modulador: CanvasModulate
+var ambiente: Ambiente
+var rig: CamaraRig
 var hud: Hud
 var menu: Menu
-var lluvia: CPUParticles2D
 
 var _capa_ui: CanvasLayer
-var _capa_lluvia: CanvasLayer
-var _zoom: float = 1.0
-var _arrastrando: bool = false
-var _tween_ambiente: Tween
+var _avenida_construida: String = ""
+var _der: bool = false
+var _cen: bool = false
+var _izq: bool = false
+var _click_pos: Vector2 = Vector2.ZERO
+var _arrastro: bool = false
+var _modo_captura: bool = false
 
 
 func _ready() -> void:
 	Ajustes.cargar()
-	get_window().title = "Simulador de Tráfico"
-	RenderingServer.set_default_clear_color(Color(0.07, 0.08, 0.10))
+	get_window().title = "Simulador de Tráfico 3D"
 
-	modulador = CanvasModulate.new()
-	add_child(modulador)
+	ambiente = Ambiente.new()
+	add_child(ambiente)
 	mundo = Mundo.new()
 	add_child(mundo)
 	sim = Simulacion.new()
@@ -42,16 +39,10 @@ func _ready() -> void:
 	semaforos = SemaforosVista.new()
 	semaforos.sim = sim
 	add_child(semaforos)
-
-	camara = Camera2D.new()
-	camara.position = Vector2(Ajustes.ANCHO / 2.0, Ajustes.ALTO / 2.0)
-	camara.process_callback = Camera2D.CAMERA2D_PROCESS_PHYSICS   # con interpolación de física la cámara va en física
-	add_child(camara)
-
-	_capa_lluvia = CanvasLayer.new()
-	_capa_lluvia.layer = 5
-	add_child(_capa_lluvia)
-	_crear_lluvia()
+	rig = CamaraRig.new()
+	rig.sim = sim
+	add_child(rig)
+	ambiente.seguir = rig.camara
 
 	_capa_ui = CanvasLayer.new()
 	_capa_ui.layer = 10
@@ -65,6 +56,7 @@ func _ready() -> void:
 	sim.aviso.connect(hud.avisar)
 	sim.entorno_cambio.connect(_al_cambiar_entorno)
 	hud.pedido.connect(_al_pedido)
+	rig.cambio.connect(hud.set_camara)
 	menu.iniciar.connect(_iniciar)
 	menu.clima_elegido.connect(func(c: String) -> void:
 		sim.cambiar_clima(c)
@@ -73,6 +65,8 @@ func _ready() -> void:
 		sim.cambiar_avenida(t)
 		menu.actualizar())
 
+	_avenida_construida = Ajustes.tipo_avenida
+	hud.set_camara(CamaraRig.NOMBRES[rig.modo])
 	var args := _leer_args()
 	if args.has("captura"):
 		_capturar(args)
@@ -86,14 +80,16 @@ func _physics_process(_delta: float) -> void:
 		sim.paso()
 
 
+func _notification(que: int) -> void:
+	if que == NOTIFICATION_WM_CLOSE_REQUEST and sim != null:
+		sim.exportar_si_corresponde()
+
+
 # --------------------------------------------------
 # Modo captura (pruebas): godot --path . -- --captura=ruta.png --cuadros=1800 --clima=lluvia ...
 # Opciones: --captura= --cuadros= --clima= --avenida= --noche --semilla= --hud=0|1|2 --grafico=0..3
-#           --zoom= --foco=x,y --autos= --menu
+#           --autos= --menu --camara=orbital|cenital|seguir|conductor --yaw= --pitch= --dist= --foco=x,z
 # --------------------------------------------------
-var _modo_captura: bool = false
-
-
 func _leer_args() -> Dictionary:
 	var d := {}
 	for a in OS.get_cmdline_user_args():
@@ -114,6 +110,10 @@ func _capturar(args: Dictionary) -> void:
 		Ajustes.tipo_avenida = args["avenida"]
 	Ajustes.noche = args.has("noche")
 	Ajustes.target_vehiculos = int(args.get("autos", "24"))
+	if Ajustes.tipo_avenida != _avenida_construida:
+		_avenida_construida = Ajustes.tipo_avenida
+		mundo.reconstruir()
+		semaforos.reconstruir()
 	sim.reiniciar()
 	for i in range(int(args.get("cuadros", "1200"))):
 		sim.paso()
@@ -123,14 +123,29 @@ func _capturar(args: Dictionary) -> void:
 	hud._aplicar_modo()
 	hud.cambiar_grafico(int(args.get("grafico", "0")))
 	_aplicar_ambiente(true)
-	mundo.actualizar_luces()
-	_zoom = float(args.get("zoom", "1.0"))
-	camara.zoom = Vector2(_zoom, _zoom)
+	rig.centrar()
+	if args.has("yaw"):
+		rig.yaw = deg_to_rad(float(args["yaw"]))
+	if args.has("pitch"):
+		rig.pitch = deg_to_rad(float(args["pitch"]))
+	if args.has("dist"):
+		rig.distancia = float(args["dist"])
+		rig.distancia_cenital = float(args["dist"])
+		rig.dist_seg = float(args["dist"])
 	if args.has("foco"):
 		var f: PackedStringArray = args["foco"].split(",")
-		camara.position = Vector2(float(f[0]), float(f[1]))
-	# dejar que se dibuje un par de cuadros antes de capturar
-	for i in range(8):
+		rig.foco = Vector3(float(f[0]), 0.0, float(f[1]))
+	var modo: String = args.get("camara", "orbital")
+	rig.modo = CamaraRig.Modo.ORBITAL
+	if modo != "orbital":
+		var idx := ["orbital", "cenital", "seguir", "conductor"].find(modo)
+		rig.elegir_vehiculo(true)
+		if args.has("vehiculo"):
+			for i in range(int(args["vehiculo"])):
+				rig.elegir_vehiculo(true)
+		rig.poner_modo(maxi(idx, 0))
+	for i in range(10):
+		rig.camara.global_transform = rig._objetivo_transform()
 		await get_tree().process_frame
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(args["captura"])
@@ -138,95 +153,24 @@ func _capturar(args: Dictionary) -> void:
 	get_tree().quit()
 
 
-func _process(delta: float) -> void:
-	# zoom suave y límites de la cámara
-	var z := lerpf(camara.zoom.x, _zoom, clampf(delta * 10.0, 0.0, 1.0))
-	camara.zoom = Vector2(z, z)
-	_limitar_camara()
-
-
-func _notification(que: int) -> void:
-	if que == NOTIFICATION_WM_CLOSE_REQUEST and sim != null:
-		sim.exportar_si_corresponde()
-
-
 # --------------------------------------------------
-# Ambiente: día / noche / lluvia
+# Ambiente
 # --------------------------------------------------
-func _crear_lluvia() -> void:
-	lluvia = CPUParticles2D.new()
-	lluvia.amount = 520
-	lluvia.lifetime = 0.7
-	lluvia.preprocess = 0.7
-	lluvia.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-	lluvia.emission_rect_extents = Vector2(1100, 8)
-	lluvia.position = Vector2(Ajustes.ANCHO / 2.0, -40)
-	lluvia.direction = Vector2(0.16, 1.0)
-	lluvia.spread = 2.0
-	lluvia.gravity = Vector2.ZERO
-	lluvia.initial_velocity_min = 1000.0
-	lluvia.initial_velocity_max = 1350.0
-	lluvia.particle_flag_align_y = true
-	lluvia.color = Color(0.75, 0.82, 1.0, 0.42)
-	var img := Image.create(2, 22, false, Image.FORMAT_RGBA8)
-	for y in range(22):
-		var a := 1.0 - absf(float(y) - 11.0) / 11.0
-		img.set_pixel(0, y, Color(1, 1, 1, a))
-		img.set_pixel(1, y, Color(1, 1, 1, a * 0.6))
-	lluvia.texture = ImageTexture.create_from_image(img)
-	lluvia.emitting = false
-	_capa_lluvia.add_child(lluvia)
-	get_viewport().size_changed.connect(_ajustar_lluvia)
-	_ajustar_lluvia()
-
-
-func _ajustar_lluvia() -> void:
-	var tam := get_viewport().get_visible_rect().size
-	lluvia.position = Vector2(tam.x / 2.0, -40.0)
-	lluvia.emission_rect_extents = Vector2(tam.x / 2.0 + 120.0, 8.0)
-
-
 func _al_cambiar_entorno() -> void:
-	mundo.reconstruir()
+	if Ajustes.tipo_avenida != _avenida_construida:
+		_avenida_construida = Ajustes.tipo_avenida
+		mundo.reconstruir()
+		semaforos.reconstruir()
 	_aplicar_ambiente()
 
 
 func _aplicar_ambiente(inmediato: bool = false) -> void:
-	var lluvia_on := Ajustes.clima == "lluvia"
-	var objetivo := COLOR_DIA
-	if Ajustes.noche:
-		objetivo = COLOR_NOCHE_LLUVIA if lluvia_on else COLOR_NOCHE
-	elif lluvia_on:
-		objetivo = COLOR_DIA_LLUVIA
-	lluvia.emitting = lluvia_on
-	Ajustes.ambiente = objetivo
-	mundo.actualizar_luces()
+	ambiente.aplicar(inmediato)
+	mundo.aplicar_ambiente()
+	semaforos._ultimo = ""
+	Vehiculo.ajustar_materiales_ambiente()
 	for v: Vehiculo in sim.vehiculos:
 		v.actualizar_luces()
-	if _tween_ambiente != null:
-		_tween_ambiente.kill()
-	if inmediato:
-		modulador.color = objetivo
-	else:
-		_tween_ambiente = create_tween()
-		_tween_ambiente.tween_property(modulador, "color", objetivo, 0.8)
-
-
-# --------------------------------------------------
-# Cámara
-# --------------------------------------------------
-func _limitar_camara() -> void:
-	var tam := get_viewport().get_visible_rect().size / camara.zoom.x
-	var mitad := tam / 2.0
-	var c := camara.position
-	c.x = clampf(c.x, mitad.x, maxf(mitad.x, Ajustes.ANCHO - mitad.x)) if Ajustes.ANCHO - mitad.x > mitad.x else Ajustes.ANCHO / 2.0
-	c.y = clampf(c.y, mitad.y, maxf(mitad.y, Ajustes.ALTO - mitad.y)) if Ajustes.ALTO - mitad.y > mitad.y else Ajustes.ALTO / 2.0
-	camara.position = c
-
-
-func centrar_camara() -> void:
-	_zoom = 1.0
-	camara.position = Vector2(Ajustes.ANCHO / 2.0, Ajustes.ALTO / 2.0)
 
 
 # --------------------------------------------------
@@ -248,14 +192,32 @@ func _unhandled_input(evento: InputEvent) -> void:
 	if evento is InputEventKey and evento.pressed and not evento.echo:
 		_tecla(evento.keycode)
 	elif evento is InputEventMouseButton:
-		if evento.button_index == MOUSE_BUTTON_WHEEL_UP and evento.pressed:
-			_zoom = clampf(_zoom * 1.12, ZOOM_MIN, ZOOM_MAX)
-		elif evento.button_index == MOUSE_BUTTON_WHEEL_DOWN and evento.pressed:
-			_zoom = clampf(_zoom / 1.12, ZOOM_MIN, ZOOM_MAX)
-		elif evento.button_index == MOUSE_BUTTON_RIGHT or evento.button_index == MOUSE_BUTTON_MIDDLE:
-			_arrastrando = evento.pressed
-	elif evento is InputEventMouseMotion and _arrastrando:
-		camara.position -= evento.relative / camara.zoom.x
+		var b: int = evento.button_index
+		if b == MOUSE_BUTTON_WHEEL_UP and evento.pressed:
+			rig.rueda(true)
+		elif b == MOUSE_BUTTON_WHEEL_DOWN and evento.pressed:
+			rig.rueda(false)
+		elif b == MOUSE_BUTTON_RIGHT:
+			_der = evento.pressed
+		elif b == MOUSE_BUTTON_MIDDLE:
+			_cen = evento.pressed
+		elif b == MOUSE_BUTTON_LEFT:
+			_izq = evento.pressed
+			if evento.pressed:
+				_click_pos = evento.position
+				_arrastro = false
+			elif not _arrastro and not menu.visible:
+				rig.elegir_por_rayo(evento.position)
+	elif evento is InputEventMouseMotion:
+		if _izq and evento.position.distance_to(_click_pos) > 5.0:
+			_arrastro = true
+		if _der:
+			if Input.is_key_pressed(KEY_SHIFT):
+				rig.desplazar(evento.relative)
+			else:
+				rig.girar(evento.relative)
+		elif _cen:
+			rig.desplazar(evento.relative)
 
 
 func _tecla(codigo: Key) -> void:
@@ -282,8 +244,20 @@ func _tecla(codigo: Key) -> void:
 			sim.spawnear_ambulancia()
 		KEY_N:
 			_al_pedido("toggle:noche")
+		KEY_V:
+			rig.siguiente_modo()
+		KEY_1:
+			rig.poner_modo(CamaraRig.Modo.ORBITAL)
+		KEY_2:
+			rig.poner_modo(CamaraRig.Modo.CENITAL)
+		KEY_3:
+			rig.poner_modo(CamaraRig.Modo.SEGUIR)
+		KEY_4:
+			rig.poner_modo(CamaraRig.Modo.CONDUCTOR)
+		KEY_TAB:
+			_al_pedido("camara_sig")
 		KEY_F:
-			centrar_camara()
+			rig.centrar()
 
 
 func _al_pedido(accion: String) -> void:
@@ -328,6 +302,12 @@ func _al_pedido(accion: String) -> void:
 		hud.cambiar_grafico(-1)
 	elif accion == "graf:+":
 		hud.cambiar_grafico(1)
+	elif accion == "camara":
+		rig.siguiente_modo()
+	elif accion == "camara_sig":
+		rig.elegir_vehiculo(true)
+		if rig.modo == CamaraRig.Modo.ORBITAL or rig.modo == CamaraRig.Modo.CENITAL:
+			rig.poner_modo(CamaraRig.Modo.SEGUIR)
 	elif accion == "exportar":
 		sim.exportar()
 	elif accion == "menu":

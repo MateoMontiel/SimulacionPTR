@@ -69,7 +69,7 @@ func _ready() -> void:
 	for linea in [
 		"[Esc] Volver al menú   |   Modelo IDM   |   Giros, peatones, ambulancias y choques   |   Día, noche y lluvia",
 		"Espacio: pausa   H: ocultar HUD   G: gráficos   E: exportar reporte   C: provocar choque   A: ambulancia   N: noche",
-		"Rueda del mouse: zoom   |   Botón derecho o central: mover la cámara   |   F: centrar",
+		"Rueda: zoom   |   Botón derecho: girar   |   Botón central: mover   |   Clic en un vehículo: seguirlo   |   V: cámara   |   Tab: siguiente vehículo   |   F: centrar",
 	]:
 		var l := Label.new()
 		l.text = linea

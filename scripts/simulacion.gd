@@ -1,5 +1,5 @@
 class_name Simulacion
-extends Node2D
+extends Node3D
 ## Estado y reglas de la simulación (equivale a la clase Simulacion de main.py).
 ## No depende de la interfaz: se puede probar sola, sin ventana.
 ##
@@ -22,20 +22,19 @@ var frames: int = 0
 var proxima_ambulancia: int = 0
 
 var efectos: Efectos
-var _cont_peatones: Node2D
-var _cont_vehiculos: Node2D
+var _cont_peatones: Node3D
+var _cont_vehiculos: Node3D
 
 
 func _init() -> void:
-	_cont_peatones = Node2D.new()
+	_cont_peatones = Node3D.new()
 	_cont_peatones.name = "Peatones"
 	add_child(_cont_peatones)
-	_cont_vehiculos = Node2D.new()
+	_cont_vehiculos = Node3D.new()
 	_cont_vehiculos.name = "Vehiculos"
 	add_child(_cont_vehiculos)
 	efectos = Efectos.new()
 	efectos.name = "Efectos"
-	efectos.z_index = 5
 	add_child(efectos)
 	peatones.contenedor = _cont_peatones
 	Vehiculo.efectos = efectos
@@ -124,16 +123,18 @@ func spawnear_ambulancia() -> bool:
 	for v: Vehiculo in vehiculos:
 		if v.prioridad and not v.eliminar:
 			return false
-	var direccion: int = randi() % 4
-	var carril := randi() % Entorno.num_carriles()
-	var amb := Vehiculo.new(0.0, 0.0, direccion, carril, "ambulancia")
-	if not amb.colocar_en_entrada(vehiculos, randf_range(220.0, 320.0)):
+	# Si el carril elegido no tiene lugar libre en la entrada, se prueba con otro
+	for _intento in range(8):
+		var direccion: int = randi() % 4
+		var carril := randi() % Entorno.num_carriles()
+		var amb := Vehiculo.new(0.0, 0.0, direccion, carril, "ambulancia")
+		if amb.colocar_en_entrada(vehiculos, randf_range(220.0, 320.0)):
+			_agregar(amb)
+			stats.ambulancias += 1
+			aviso.emit("Ambulancia en camino hacia el %s: ceder el paso" % Entorno.NOMBRE_SENTIDO[direccion], COLOR_AZUL)
+			return true
 		amb.free()
-		return false
-	_agregar(amb)
-	stats.ambulancias += 1
-	aviso.emit("Ambulancia en camino hacia el %s: ceder el paso" % Entorno.NOMBRE_SENTIDO[direccion], COLOR_AZUL)
-	return true
+	return false
 
 
 func provocar_choque() -> void:
@@ -269,11 +270,9 @@ func paso() -> void:
 			spawnear_ambulancia()
 			_programar_ambulancia()
 
+	Vehiculo.reloj_ms = Time.get_ticks_msec()
 	for v: Vehiculo in vehiculos:
 		v.sincronizar()
-		var c := v.centro()
-		if c.x > -260.0 and c.x < Ajustes.ANCHO + 260.0 and c.y > -260.0 and c.y < Ajustes.ALTO + 260.0:
-			v.queue_redraw()
 
 	efectos.paso()
 	stats.muestrear(self)

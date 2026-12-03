@@ -40,6 +40,7 @@ func actualizar(semaforo: Semaforo, vehiculos: Array) -> void:
 			lista.append(p)
 			if contenedor != null:
 				contenedor.add_child(p)
+				p.sincronizar()
 				p.reset_physics_interpolation()
 
 	var quedan: Array = []
@@ -50,5 +51,5 @@ func actualizar(semaforo: Semaforo, vehiculos: Array) -> void:
 			p.queue_free()
 		else:
 			quedan.append(p)
-			p.queue_redraw()
+			p.sincronizar()
 	lista = quedan

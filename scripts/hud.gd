@@ -144,9 +144,9 @@ func _crear_semaforo() -> void:
 
 
 func _crear_controles() -> void:
-	_p_ctrl = _nuevo_panel(10, -232, 410, -10, 0.0, 1.0)
+	_p_ctrl = _nuevo_panel(10, -272, 410, -10, 0.0, 1.0)
 	_etiqueta(_p_ctrl, "CONTROLES", Vector2(12, 5), 13)
-	var t := _etiqueta(_p_ctrl, "Espacio: pausa  ·  H: HUD  ·  G: gráficos  ·  N: noche", Vector2(112, 7), 11, C_SUAVE)
+	var t := _etiqueta(_p_ctrl, "Espacio: pausa · H: HUD · G: gráficos · N: noche · V: cámara", Vector2(112, 7), 11, C_SUAVE)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var x0 := 10.0
 	var h := Vector2(0, 30)
@@ -180,6 +180,9 @@ func _crear_controles() -> void:
 	_boton(_p_ctrl, "exportar", "EXPORTAR", Vector2(x0 + 95, 182), Vector2(90, 30), "exportar", GRIS)
 	_boton(_p_ctrl, "noche", "NOCHE", Vector2(x0 + 190, 182), Vector2(75, 30), "toggle:noche", AZUL)
 	_boton(_p_ctrl, "menu", "MENÚ", Vector2(x0 + 270, 182), Vector2(110, 30), "menu", GRIS)
+	# Fila 6: cámara 3D
+	_boton(_p_ctrl, "camara", "CÁMARA: ORBITAL", Vector2(x0, 220), Vector2(260, 30), "camara", AZUL)
+	_boton(_p_ctrl, "camara_sig", "VEHÍCULO ▶", Vector2(x0 + 270, 220), Vector2(110, 30), "camara_sig", GRIS)
 
 
 func _crear_graficos() -> void:
@@ -265,6 +268,12 @@ func avisar(texto: String, color: Color = Color.WHITE) -> void:
 	tw.tween_interval(3.4)
 	tw.tween_property(p, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(p.queue_free)
+
+
+func set_camara(texto: String) -> void:
+	## Muestra el modo de cámara actual en el botón de cámara.
+	if _botones.has("camara"):
+		(_botones["camara"]["boton"] as Button).text = "CÁMARA: %s" % texto.to_upper()
 
 
 func alternar_modo() -> void:
