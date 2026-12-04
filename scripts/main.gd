@@ -58,6 +58,7 @@ func _ready() -> void:
 	hud.pedido.connect(_al_pedido)
 	rig.cambio.connect(hud.set_camara)
 	menu.iniciar.connect(_iniciar)
+	menu.red_elegida.connect(func() -> void: get_tree().change_scene_to_file("res://red.tscn"))
 	menu.clima_elegido.connect(func(c: String) -> void:
 		sim.cambiar_clima(c)
 		menu.actualizar())

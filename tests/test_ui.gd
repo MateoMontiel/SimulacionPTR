@@ -148,6 +148,10 @@ func _initialize() -> void:
 		main.sim.paso()
 	_check(main.sim.stats.historial.size() >= 14, "se registran muestras de estadísticas")
 	Ajustes.cfg["reportes"]["carpeta"] = "tests/_tmp_reportes"
+	var previo := DirAccess.open("res://tests/_tmp_reportes")
+	if previo != null:
+		for f in previo.get_files():
+			previo.remove(f)                  # restos de una ejecución anterior
 	_tecla(KEY_E)
 	var dir := DirAccess.open("res://tests/_tmp_reportes")
 	var archivos := 0

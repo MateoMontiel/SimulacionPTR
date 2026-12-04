@@ -64,6 +64,36 @@ arranca la próxima vez) y `Listo` (o `Esc`) vuelve al menú. Los botones ESTREC
 cruz 2×2 y 3×3. El editor sólo se usa antes de iniciar; durante la simulación el HUD mantiene los controles
 rápidos (el botón de semáforo mueve el verde de las dos calles a la vez).
 
+## Dibujar una red de calles (modo aparte)
+
+El botón **DIBUJAR UNA RED DE CALLES** del menú abre `res://red.tscn`, un modo independiente del de la
+intersección única. Se dibuja sobre el plano de la ciudad (300 × 210 m) con nodos y tramos rectos; una curva
+se arma con nodos intermedios.
+
+| Herramienta | Qué hace |
+|---|---|
+| **Calle** `C` | Clic para empezar y un clic por cada punto siguiente; clic derecho o `Esc` termina. Al cruzar otra calle (o hacer clic sobre una) se crea sola una intersección. |
+| **Mover** `M` | Arrastrar un nodo. |
+| **Elegir** `S` | Clic en un tramo (carriles de 1 a 4 por sentido, límite de velocidad) o en un nodo (verde del semáforo). |
+| **Borrar** `B` | Clic en un tramo o en un nodo. |
+
+`Ctrl+Z` deshace, `G` activa o desactiva la grilla de 5 m, `Supr` borra lo elegido, `H` oculta el panel.
+Colores de los nodos: azul = extremo (por ahí entran y salen vehículos), naranja = intersección con semáforo,
+blanco = curva o empalme. Los avisos (calle demasiado corta, ángulo demasiado cerrado, red sin extremos o
+desconectada) aparecen abajo. Hay ejemplos (cruz, T, cuadrícula 3×2, curva), y `Guardar` / `Cargar` usan
+`redes/red.json` dentro del proyecto.
+
+**SIMULAR** (o `Enter`) construye los carriles y conectores de cada intersección, arma los semáforos
+(fases por pares de brazos opuestos, amarillo y todo-rojo) y suelta vehículos desde cada extremo
+(`veh/min por entrada`) que eligen un destino al azar y recorren la ruta más corta. Conducen con IDM,
+respetan semáforos, ceden en los giros a la izquierda, no bloquean la intersección y cambian de carril
+para tomar la salida que quieren. En esta etapa **no hay** peatones, ambulancias, choques ni reportes: se
+irán portando.
+
+Los modelos nuevos están en `scripts/red/`: `red_modelo.gd` (datos y validaciones), `red_geometria.gd`
+(esquinas, carriles, conectores, fases), `red_sim.gd` (simulación en unidades SI), `mundo_red.gd` y
+`semaforos_red.gd` (3D), `red_editor.gd` y `red_ui.gd` (edición e interfaz), `red_main.gd` (escena).
+
 ## Qué hay en el mundo 3D
 
 - Calles con textura y marcas viales (sendas, líneas de parada, divisiones de carril, flechas de giro).
@@ -115,6 +145,9 @@ Se ejecutan sin ventana (reemplazar `godot` por la ruta del ejecutable, preferen
 ```
 godot --headless --path . --script res://tests/test_logica.gd     # 17 pruebas de la lógica
 godot --headless --path . --script res://tests/test_ui.gd         # menú, botones, teclas, cámaras, exportación
+godot --headless --path . --script res://tests/test_red.gd        # red: modelo, geometría, conectores, fases
+godot --headless --path . --script res://tests/test_red_editor.gd # editor con clics proyectados y simulación
+godot --headless --path . --script res://tests/test_red_sim.gd -- cruz 120 6   # ejemplo, segundos, veh/min
 godot --headless --path . --script res://tests/diag.gd -- estrecha seco 11 18000 24
 ```
 

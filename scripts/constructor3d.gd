@@ -133,6 +133,56 @@ func suelo(nombre: String, rect: Rect2, y: float, color: Color, uv_m: float = 0.
 	cara(nombre, a, b, c, d, color, Vector3.UP, uva, uvb, uvc, uvd)
 
 
+func poligono(nombre: String, pts: Array, y: float, color: Color, uv_m: float = 0.0) -> void:
+	## Polígono horizontal cualquiera (se triangula) en el plano XZ a altura `y`, visto desde arriba.
+	## `pts` son Vector2 (x, z). Con `uv_m` la textura se repite cada `uv_m` metros.
+	var n := pts.size()
+	if n < 3:
+		return
+	var idx := Geometry2D.triangulate_polygon(PackedVector2Array(pts))
+	if idx.is_empty():
+		return
+	var s := _s(nombre)
+	for t in range(0, idx.size(), 3):
+		var a: Vector2 = pts[idx[t]]
+		var b: Vector2 = pts[idx[t + 1]]
+		var c: Vector2 = pts[idx[t + 2]]
+		var va := Vector3(a.x, y, a.y)
+		var vb := Vector3(b.x, y, b.y)
+		var vc := Vector3(c.x, y, c.y)
+		# se emite (a, c, b): para que mire hacia arriba la normal (b-a)x(c-a) debe apuntar hacia +Y
+		if (vb - va).cross(vc - va).y < 0.0:
+			var tmp := vb
+			vb = vc
+			vc = tmp
+		var inv := uv_m if uv_m > 0.0 else 0.0
+		for v in [va, vc, vb]:
+			var uv := Vector2.ZERO if inv <= 0.0 else Vector2(v.x, v.z) / inv
+			_v(s, v, Vector3.UP, color, uv)
+
+
+func prisma_poligono(nombre: String, pts: Array, y0: float, y1: float, color: Color, color_techo: Color = Color(-1, 0, 0)) -> void:
+	## Extrusión de un polígono cualquiera (no hace falta que sea convexo) del plano XZ.
+	var n := pts.size()
+	if n < 3:
+		return
+	var techo := color if color_techo.r < 0.0 else color_techo
+	poligono(nombre, pts, y1, techo)
+	var area := 0.0
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		area += a.x * b.y - b.x * a.y
+	for i in range(n):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % n]
+		var e := b - a
+		if e.length_squared() < 1e-6:
+			continue
+		var normal := Vector2(e.y, -e.x) if area > 0.0 else Vector2(-e.y, e.x)
+		cara(nombre, Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y), color, Vector3(normal.x, 0.0, normal.y))
+
+
 func tronco(nombre: String, centro_base: Vector3, base: Vector2, tope: Vector2, alto: float,
 		desplaz_tope: Vector2, colores: Array, color_techo: Color) -> void:
 	## Tronco de pirámide (cabina de un auto). `colores` son los de las caras +X, +Z, -X y -Z.

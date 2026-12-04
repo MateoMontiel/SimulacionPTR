@@ -7,6 +7,7 @@ signal iniciar
 signal clima_elegido(clima: String)
 signal avenida_elegida(tipo: String)
 signal editor_visible(abierto: bool)      # el panel del editor se abrió o se cerró
+signal red_elegida                    # abrir el modo red de calles
 signal interseccion_editada          # el editor cambió la geometría: hay que reconstruir y reiniciar
 
 const C_GRIS := [Color(0.235, 0.267, 0.314), Color(0.314, 0.353, 0.431)]
@@ -70,6 +71,7 @@ func _ready() -> void:
 	fila.add_child(_boton("ancha", "Av. Ancha", Vector2(200, 54), 20, func() -> void: avenida_elegida.emit("ancha")))
 	caja.add_child(fila)
 	caja.add_child(_boton("editar", "ARMAR LA INTERSECCIÓN", Vector2(420, 54), 20, func() -> void: abrir_editor()))
+	caja.add_child(_boton("red", "DIBUJAR UNA RED DE CALLES", Vector2(420, 54), 20, func() -> void: red_elegida.emit()))
 	caja.add_child(_boton("iniciar", "INICIAR SIMULACIÓN", Vector2(420, 66), 22, func() -> void: iniciar.emit()))
 	caja.add_child(_espacio(26))
 
@@ -163,4 +165,5 @@ func actualizar() -> void:
 	_pintar("estrecha", C_NARANJA, Ajustes.tipo_avenida == "estrecha")
 	_pintar("ancha", C_AZUL, Ajustes.tipo_avenida == "ancha")
 	_pintar("editar", C_TURQUESA, Ajustes.tipo_avenida == "personalizada")
+	_pintar("red", C_NARANJA, false)
 	_pintar("iniciar", C_VERDE, true)

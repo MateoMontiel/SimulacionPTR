@@ -14,15 +14,18 @@ enum Modo { ORBITAL, CENITAL, SEGUIR, CONDUCTOR }
 const NOMBRES: Array[String] = ["Orbital", "Cenital", "Siguiendo", "Conductor"]
 
 var camara: Camera3D
-var sim: Simulacion
+var sim                                # Simulacion o SimulacionRed: sólo se usa `sim.vehiculos`
+var centro_fijo: Variant = null        # si se asigna, es el punto que centra la cámara (red de calles)
+var limite_desplazar: Vector2 = Vector2(70.0, 50.0)
 var modo: int = Modo.ORBITAL
-var seleccion: Vehiculo = null
+var seleccion: Node3D = null
 
 var foco: Vector3 = Vector3.ZERO
 var yaw: float = deg_to_rad(20.0)
 var pitch: float = deg_to_rad(42.0)
 var distancia: float = 62.0
 var distancia_cenital: float = 66.0
+var distancia_cenital_max: float = 200.0
 var yaw_seg: float = 0.0
 var pitch_seg: float = deg_to_rad(20.0)
 var dist_seg: float = 15.0
@@ -48,7 +51,7 @@ func _ready() -> void:
 
 
 func centrar() -> void:
-	foco = Vista3D.centro_mundo()
+	foco = _centro()
 	yaw = deg_to_rad(20.0)
 	pitch = deg_to_rad(42.0)
 	distancia = 62.0
@@ -62,6 +65,10 @@ func centrar() -> void:
 # --------------------------------------------------
 # Modos y selección de vehículo
 # --------------------------------------------------
+func _centro() -> Vector3:
+	return centro_fijo if centro_fijo != null else Vista3D.centro_mundo()
+
+
 func poner_modo(nuevo: int) -> void:
 	if (nuevo == Modo.SEGUIR or nuevo == Modo.CONDUCTOR) and not _valido(seleccion):
 		elegir_vehiculo(true)
@@ -95,20 +102,20 @@ func _emitir() -> void:
 func elegir_vehiculo(siguiente: bool) -> void:
 	## Pasa al siguiente vehículo visible (por orden de aparición). Prioriza la ambulancia.
 	var candidatos: Array = []
-	for v: Vehiculo in sim.vehiculos:
+	for v in sim.vehiculos:
 		if not v.eliminar and v.en_pantalla():
 			candidatos.append(v)
 	if candidatos.is_empty():
 		return
-	candidatos.sort_custom(func(a: Vehiculo, b: Vehiculo) -> bool: return a.id < b.id)
+	candidatos.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.id < b.id)
 	var idx := -1
 	if _valido(seleccion):
 		idx = candidatos.find(seleccion)
-	var nuevo: Vehiculo = candidatos[(idx + 1) % candidatos.size()] if siguiente else candidatos[(idx - 1 + candidatos.size()) % candidatos.size()]
+	var nuevo: Node3D = candidatos[(idx + 1) % candidatos.size()] if siguiente else candidatos[(idx - 1 + candidatos.size()) % candidatos.size()]
 	_seleccionar(nuevo)
 
 
-func _seleccionar(v: Vehiculo) -> void:
+func _seleccionar(v: Node3D) -> void:
 	if _valido(seleccion):
 		seleccion.seleccionado = false
 		seleccion.primera_persona = false
@@ -122,18 +129,18 @@ func elegir_por_rayo(pos_pantalla: Vector2) -> bool:
 	## Elige el vehículo sobre el que se hizo clic (prueba rayo-esfera contra cada vehículo).
 	var origen := camara.project_ray_origin(pos_pantalla)
 	var dir := camara.project_ray_normal(pos_pantalla)
-	var mejor: Vehiculo = null
+	var mejor: Node3D = null
 	var mejor_t := 1e18
-	for v: Vehiculo in sim.vehiculos:
+	for v in sim.vehiculos:
 		if v.eliminar:
 			continue
-		var centro := v.global_position + Vector3(0, 1.0, 0)
-		var radio := Vista3D.m(v.ancho) * 0.55 + 0.4
-		var oc := centro - origen
-		var t := oc.dot(dir)
+		var centro: Vector3 = v.global_position + Vector3(0, 1.0, 0)
+		var radio: float = Vista3D.m(v.ancho) * 0.55 + 0.4
+		var oc: Vector3 = centro - origen
+		var t: float = oc.dot(dir)
 		if t < 0.0:
 			continue
-		var dist2 := oc.length_squared() - t * t
+		var dist2: float = oc.length_squared() - t * t
 		if dist2 <= radio * radio and t < mejor_t:
 			mejor_t = t
 			mejor = v
@@ -153,7 +160,7 @@ func rueda(acercar: bool) -> void:
 	if modo == Modo.ORBITAL:
 		distancia = clampf(distancia * f, 6.0, 170.0)
 	elif modo == Modo.CENITAL:
-		distancia_cenital = clampf(distancia_cenital * f, 10.0, 200.0)
+		distancia_cenital = clampf(distancia_cenital * f, 10.0, distancia_cenital_max)
 	elif modo == Modo.SEGUIR:
 		dist_seg = clampf(dist_seg * f, 5.0, 45.0)
 
@@ -180,9 +187,9 @@ func desplazar(rel: Vector2) -> void:
 	var adelante := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	foco -= derecha * rel.x * d * 0.0016
 	foco += adelante * rel.y * d * 0.0016
-	var ct := Vista3D.centro_mundo()
-	foco.x = clampf(foco.x, ct.x - 70.0, ct.x + 70.0)
-	foco.z = clampf(foco.z, ct.z - 50.0, ct.z + 50.0)
+	var ct := _centro()
+	foco.x = clampf(foco.x, ct.x - limite_desplazar.x, ct.x + limite_desplazar.x)
+	foco.z = clampf(foco.z, ct.z - limite_desplazar.y, ct.z + limite_desplazar.y)
 
 
 # --------------------------------------------------
@@ -212,7 +219,7 @@ func _objetivo_transform() -> Transform3D:
 			return _mirar_desde(pos, mira)
 		Modo.CONDUCTOR:
 			var t2 := seleccion.get_global_transform_interpolated()
-			var pos2 := t2.origin + t2.basis * seleccion.posicion_ojos()
+			var pos2: Vector3 = t2.origin + t2.basis * seleccion.posicion_ojos()
 			var fwd := (t2.basis * Vector3.RIGHT).normalized()
 			fwd = fwd.rotated(Vector3.UP, mirar_yaw)
 			var derecha := fwd.cross(Vector3.UP).normalized()
