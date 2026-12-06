@@ -14,7 +14,7 @@ func _initialize() -> void:
 	var objetivo: int = int(args[4]) if args.size() > 4 else 24
 
 	Ajustes.cargar()
-	Ajustes.tipo_avenida = avenida
+	_aplicar_geometria(avenida)
 	Ajustes.clima = clima
 	Ajustes.target_vehiculos = objetivo
 	seed(semilla)
@@ -62,3 +62,18 @@ func _initialize() -> void:
 		r["vel_prom_kmh"], r["detenidos_prom"], r["pct_tiempo_congestion_alta"], r["flujo_veh_por_min"], vsum / maxf(vn, 1)])
 	print("   (peor parada: %d frames)   [%d cuadros en %.1f s = %.0f cuadros/s]" % [peor, cuadros, ms / 1000.0, cuadros * 1000.0 / maxf(ms, 1)])
 	quit()
+
+
+func _aplicar_geometria(txt: String) -> void:
+	## "estrecha", "ancha" o "HxV[:brazos]" (por ejemplo "2x3:OEN" = T sin brazo sur).
+	if "x" in txt and not (txt in ["estrecha", "ancha"]):
+		var partes := txt.split(":")
+		var hv := partes[0].split("x")
+		Ajustes.carriles_h = clampi(int(hv[0]), 1, 4)
+		Ajustes.carriles_v = clampi(int(hv[1]), 1, 4)
+		var brazos: String = partes[1] if partes.size() > 1 else "ONES"
+		for b in Ajustes.NOMBRES_BRAZOS:
+			Ajustes.brazos[b] = b in brazos
+		Ajustes.normalizar_interseccion()
+	else:
+		Ajustes.aplicar_preset(txt)

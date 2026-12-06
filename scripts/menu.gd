@@ -6,6 +6,9 @@ extends Control
 signal iniciar
 signal clima_elegido(clima: String)
 signal avenida_elegida(tipo: String)
+signal editor_visible(abierto: bool)      # el panel del editor se abrió o se cerró
+signal red_elegida                    # abrir el modo red de calles
+signal interseccion_editada          # el editor cambió la geometría: hay que reconstruir y reiniciar
 
 const C_GRIS := [Color(0.235, 0.267, 0.314), Color(0.314, 0.353, 0.431)]
 const C_AZUL := [Color(0.157, 0.431, 0.784), Color(0.196, 0.510, 0.902)]
@@ -14,26 +17,30 @@ const C_NARANJA := [Color(0.706, 0.471, 0.157), Color(0.863, 0.588, 0.196)]
 const C_VERDE := [Color(0.149, 0.561, 0.255), Color(0.180, 0.702, 0.318)]
 
 var _botones: Dictionary = {}
+var _fondo: ColorRect
+var _centro: CenterContainer
+var _editor: EditorInterseccion
+var en_editor: bool = false
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var fondo := ColorRect.new()
-	fondo.color = Color(0.06, 0.08, 0.11, 0.84)
-	fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(fondo)
+	_fondo = ColorRect.new()
+	_fondo.color = Color(0.06, 0.08, 0.11, 0.84)
+	_fondo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fondo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fondo)
 
-	var centro := CenterContainer.new()
-	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	centro.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(centro)
+	_centro = CenterContainer.new()
+	_centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_centro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_centro)
 
 	var caja := VBoxContainer.new()
 	caja.add_theme_constant_override("separation", 14)
-	centro.add_child(caja)
+	_centro.add_child(caja)
 
 	var titulo := Label.new()
 	titulo.text = "SIMULADOR DE TRÁFICO"
@@ -63,20 +70,52 @@ func _ready() -> void:
 	fila.add_child(_boton("estrecha", "Av. Estrecha", Vector2(200, 54), 20, func() -> void: avenida_elegida.emit("estrecha")))
 	fila.add_child(_boton("ancha", "Av. Ancha", Vector2(200, 54), 20, func() -> void: avenida_elegida.emit("ancha")))
 	caja.add_child(fila)
+	caja.add_child(_boton("editar", "ARMAR LA INTERSECCIÓN", Vector2(420, 54), 20, func() -> void: abrir_editor()))
+	caja.add_child(_boton("red", "DIBUJAR UNA RED DE CALLES", Vector2(420, 54), 20, func() -> void: red_elegida.emit()))
 	caja.add_child(_boton("iniciar", "INICIAR SIMULACIÓN", Vector2(420, 66), 22, func() -> void: iniciar.emit()))
 	caja.add_child(_espacio(26))
 
 	for linea in [
-		"[Esc] Volver al menú   |   Modelo IDM   |   Giros, peatones, ambulancias y choques   |   Día, noche y lluvia",
-		"Espacio: pausa   H: ocultar HUD   G: gráficos   E: exportar reporte   C: provocar choque   A: ambulancia   N: noche",
-		"Rueda del mouse: zoom   |   Botón derecho o central: mover la cámara   |   F: centrar",
+		"Espacio: pausa   |   H: ocultar HUD   |   V: cámara   |   Esc: volver al menú",
+		"Rueda: zoom   |   Botón derecho: girar   |   Clic en un vehículo: seguirlo",
 	]:
 		var l := Label.new()
 		l.text = linea
 		l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(0.43, 0.47, 0.53))
+		l.add_theme_color_override("font_color", Color(0.56, 0.61, 0.68))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caja.add_child(l)
+	_editor = EditorInterseccion.new()
+	_editor.position = Vector2(16, 16)
+	_editor.visible = false
+	_editor.cambio.connect(func(geometria: bool) -> void:
+		if geometria:
+			interseccion_editada.emit()
+		actualizar())
+	_editor.listo.connect(cerrar_editor)
+	add_child(_editor)
+	actualizar()
+
+
+func abrir_editor() -> void:
+	## Muestra el panel del editor y deja ver la intersección: el fondo se aclara y el resto de la
+	## pantalla deja pasar el mouse para poder mover la cámara.
+	en_editor = true
+	_editor.visible = true
+	_editor.refrescar()
+	_centro.visible = false
+	_fondo.color = Color(0.06, 0.08, 0.11, 0.0)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	editor_visible.emit(true)
+
+
+func cerrar_editor() -> void:
+	en_editor = false
+	_editor.visible = false
+	_centro.visible = true
+	_fondo.color = Color(0.06, 0.08, 0.11, 0.84)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	editor_visible.emit(false)
 	actualizar()
 
 
@@ -124,4 +163,6 @@ func actualizar() -> void:
 	_pintar("lluvia", C_TURQUESA, Ajustes.clima == "lluvia")
 	_pintar("estrecha", C_NARANJA, Ajustes.tipo_avenida == "estrecha")
 	_pintar("ancha", C_AZUL, Ajustes.tipo_avenida == "ancha")
+	_pintar("editar", C_TURQUESA, Ajustes.tipo_avenida == "personalizada")
+	_pintar("red", C_NARANJA, false)
 	_pintar("iniciar", C_VERDE, true)

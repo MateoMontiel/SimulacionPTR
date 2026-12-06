@@ -1,5 +1,5 @@
 class_name Vehiculo
-extends Node2D
+extends Node3D
 ## Vehículo: lógica de conducción (modelo IDM, cambio de carril, giros, ambulancia, choques)
 ## y su dibujo. La lógica trabaja en "px por cuadro" a 60 Hz (se llama desde _physics_process).
 ##
@@ -63,9 +63,25 @@ var edad: int = 0
 var proximo_cambio: int = 0
 var frames_detenido: int = 0
 
-var _haz: Sprite2D = null
-static var _tex_faro: Texture2D = null
-static var _mat_aditivo: CanvasItemMaterial = null
+# --- Representación 3D (ver el final del archivo) ---
+var seleccionado: bool = false          # la cámara lo está siguiendo
+var primera_persona: bool = false       # la cámara está dentro de este vehículo (se ocultan sus luces)
+var _cuerpo: MeshInstance3D = null
+var _m_faros: MeshInstance3D = null
+var _m_frenos: MeshInstance3D = null
+var _m_int_izq: MeshInstance3D = null
+var _m_int_der: MeshInstance3D = null
+var _balizas: Array[MeshInstance3D] = []
+var _foco: SpotLight3D = null
+var _onda: MeshInstance3D = null
+var _anillo: MeshInstance3D = null
+var _tipo_modelo: String = ""
+var _ojos: Vector3 = Vector3.ZERO
+var _freno_visible: int = -1
+var _int_estado: int = -1
+var _baliza_estado: int = -1
+var _anillo_visible: int = -1
+static var reloj_ms: int = 0           # lo actualiza la simulación una vez por cuadro
 
 
 func _init(px: float = 0.0, py: float = 0.0, dir: int = 0, carril: int = 0, tipo_nombre: String = "") -> void:
@@ -79,18 +95,18 @@ func _init(px: float = 0.0, py: float = 0.0, dir: int = 0, carril: int = 0, tipo
 	velocidad = velocidad_base_max
 	velocidad_anterior = velocidad
 
+	propenso_rojo = randf() < Ajustes.c_prob_rojo
+	_reiniciar_estado()          # puede cambiar el carril (giro obligatorio): va antes de ubicarlo
+
 	# Posicionar correctamente el vehículo en su carril sin teletransportación
 	if Entorno.es_horizontal(direccion):
 		x = px
-		y = obtener_coordenadas_carril(direccion, carril)
+		y = obtener_coordenadas_carril(direccion, carril_actual)
 	else:
-		x = obtener_coordenadas_carril(direccion, carril)
+		x = obtener_coordenadas_carril(direccion, carril_actual)
 		y = py
 	y_inicio = y
 	x_inicio = x
-
-	propenso_rojo = randf() < Ajustes.c_prob_rojo
-	_reiniciar_estado()
 
 
 # ------------------------------------------------------
@@ -144,14 +160,30 @@ func _reiniciar_estado() -> void:
 
 
 func asignar_maniobra() -> void:
-	## Decide si el vehículo girará en la intersección (sólo desde el carril adecuado).
+	## Decide si el vehículo girará en la intersección. Sólo se gira desde el carril adecuado y hacia
+	## un brazo que exista. Si no hay salida recta (brazo terminal de una "T") el giro es obligatorio
+	## y el vehículo se pasa al carril de la vuelta que le toca.
 	giro = ""
+	var n := Entorno.carriles(direccion)
+	if carril_actual >= n:
+		carril_actual = n - 1
+		carril_target = carril_actual
+	var opciones := Entorno.maniobras_en_carril(direccion, carril_actual)
+	if not Entorno.puede_recto(direccion):
+		# giro obligatorio: se elige entre las vueltas que admite su carril
+		var vueltas: Array[String] = []
+		for o in opciones:
+			if o != "recto":
+				vueltas.append(o)
+		if vueltas.is_empty():
+			return
+		giro = vueltas[randi() % vueltas.size()]
+		return
 	if prioridad or not Ajustes.giros_activados:
 		return
-	var n := Entorno.num_carriles()
-	if carril_actual == n - 1 and randf() < minf(0.9, Ajustes.g_prob_der * n):
+	if "derecha" in opciones and randf() < minf(0.9, Ajustes.g_prob_der * n):
 		giro = "derecha"
-	elif carril_actual == 0 and randf() < minf(0.9, Ajustes.g_prob_izq * n):
+	elif "izquierda" in opciones and randf() < minf(0.9, Ajustes.g_prob_izq * n):
 		giro = "izquierda"
 
 
@@ -201,7 +233,8 @@ func reciclar(vehiculos: Array) -> void:
 	## Reutiliza el vehículo como uno nuevo que entra por el borde de la pantalla.
 	if not prioridad:
 		_configurar_tipo("")
-	carril_actual = randi() % Entorno.num_carriles()
+		direccion = Entorno.elegir_direccion_entrada()      # entra por el brazo que toque según los caudales
+	carril_actual = randi() % Entorno.carriles(direccion)
 	carril_target = carril_actual
 	velocidad = velocidad_base_max
 	propenso_rojo = randf() < Ajustes.c_prob_rojo
@@ -250,12 +283,12 @@ func distancia_a_interseccion() -> float:
 	## Distancia al borde de la intersección (negativa si ya entró o la pasó).
 	var c := centro()
 	return (Entorno.progreso(direccion, Entorno.centro_x(), Entorno.centro_y())
-			- Entorno.progreso(direccion, c.x, c.y) - Entorno.mitad_calle())
+			- Entorno.progreso(direccion, c.x, c.y) - Entorno.semi_cruce(direccion))
 
 
 func _dist_linea_parada() -> float:
 	## Distancia del paragolpes delantero a la línea de parada (negativa si ya la cruzó).
-	var D := Entorno.dist_parada()
+	var D := Entorno.dist_parada(direccion)
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	if direccion == Entorno.DERECHA:
@@ -295,7 +328,7 @@ func evaluar_cambio_carril(vehiculos: Array, evitar: int = -1) -> void:
 		return
 
 	# Carriles contiguos disponibles
-	var n := Entorno.num_carriles()
+	var n := Entorno.carriles(direccion)
 	var candidatos: Array[int] = []
 	for c in [carril_actual - 1, carril_actual + 1]:
 		if c >= 0 and c < n and c != evitar:
@@ -417,7 +450,7 @@ func _cruce_bloqueado_adelante(lider_dist: float, lider_speed: float, dist_linea
 	## vehículo atravesado en la intersección y bloquearía a la otra calle.
 	if giro != "" or lider_dist >= 1000.0 or lider_speed > 1.0:
 		return false
-	var libre_necesario := (dist_linea + Entorno.MARGEN_PARADA + 2.0 * Entorno.mitad_calle()
+	var libre_necesario := (dist_linea + Entorno.MARGEN_PARADA + 2.0 * Entorno.semi_cruce(direccion)
 			+ 45.0 + ancho + 10.0)
 	return lider_dist < libre_necesario
 
@@ -463,7 +496,7 @@ func _obstaculo_frontal(vehiculos: Array, peatones: Array, alcance: float, ignor
 	for p in peatones:
 		if p.estado != "cruzando":
 			continue
-		var r2: Vector2 = p.position - f
+		var r2: Vector2 = p.pos - f
 		var proj2 := r2.dot(h)
 		if proj2 < 0.0:
 			continue
@@ -499,7 +532,6 @@ func _ambulancia_detras(ambulancias: Array) -> Vehiculo:
 
 func _debe_ceder_a_sirena(ambulancias: Array) -> bool:
 	## Una ambulancia en marcha cruza por la calle perpendicular: hay que dejarle la intersección.
-	var m := Entorno.mitad_calle()
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	var yo_horizontal := Entorno.es_horizontal(direccion)
@@ -510,7 +542,7 @@ func _debe_ceder_a_sirena(ambulancias: Array) -> bool:
 			continue
 		var ac := a.centro()
 		var faltante := Entorno.progreso(a.direccion, cx0, cy0) - Entorno.progreso(a.direccion, ac.x, ac.y)
-		if faltante > -m - 30.0 and faltante < Ajustes.amb_radio:
+		if faltante > -Entorno.semi_cruce(a.direccion) - 30.0 and faltante < Ajustes.amb_radio:
 			return true
 	return false
 
@@ -523,7 +555,7 @@ func _senal_de_giro() -> String:
 
 
 func _carril_salida() -> int:
-	return Entorno.num_carriles() - 1 if giro == "derecha" else 0
+	return Entorno.carriles(_destino_giro()) - 1 if giro == "derecha" else 0
 
 
 func _destino_giro() -> int:
@@ -533,7 +565,8 @@ func _destino_giro() -> int:
 func _puntos_giro() -> Array:
 	## Puntos de control (inicio, control, fin) de la curva de Bézier, en coordenadas de centro.
 	var dest := _destino_giro()
-	var M := Entorno.mitad_calle()
+	var m_ent := Entorno.semi_cruce(direccion)      # medio cruce a lo largo del avance
+	var m_sal := Entorno.semi_cruce(dest)           # medio cruce a lo largo de la salida
 	var cx0 := Entorno.centro_x()
 	var cy0 := Entorno.centro_y()
 	var ext := 36.0 if giro == "derecha" else 0.0   # los giros cerrados arrancan antes de la intersección
@@ -544,17 +577,17 @@ func _puntos_giro() -> Array:
 	var p1: Vector2
 	var p2: Vector2
 	if Entorno.es_horizontal(direccion):
-		var borde := cx0 - M if direccion == Entorno.DERECHA else cx0 + M
+		var borde := cx0 - m_ent if direccion == Entorno.DERECHA else cx0 + m_ent
 		p0 = Vector2(borde - ext * sgn, ce)
 		p1 = Vector2(cs, ce)
-		var borde_s := cy0 + M if dest == Entorno.ABAJO else cy0 - M
+		var borde_s := cy0 + m_sal if dest == Entorno.ABAJO else cy0 - m_sal
 		var sgn_s := 1.0 if dest == Entorno.ABAJO else -1.0
 		p2 = Vector2(cs, borde_s + ext * sgn_s)
 	else:
-		var borde2 := cy0 - M if direccion == Entorno.ABAJO else cy0 + M
+		var borde2 := cy0 - m_ent if direccion == Entorno.ABAJO else cy0 + m_ent
 		p0 = Vector2(ce, borde2 - ext * sgn)
 		p1 = Vector2(ce, cs)
-		var borde_s2 := cx0 + M if dest == Entorno.DERECHA else cx0 - M
+		var borde_s2 := cx0 + m_sal if dest == Entorno.DERECHA else cx0 - m_sal
 		var sgn_s2 := 1.0 if dest == Entorno.DERECHA else -1.0
 		p2 = Vector2(borde_s2 + ext * sgn_s2, cs)
 	return [p0, p1, p2]
@@ -568,7 +601,7 @@ func _hay_conflicto_giro(vehiculos: Array, peatones: Array) -> bool:
 	for p in peatones:
 		if p.estado == "cruzando" and p.cruce == cruce:
 			# Sólo importa el peatón que está cerca del carril por el que voy a salir
-			var a_lo_largo: float = p.position.x if (cruce == "N" or cruce == "S") else p.position.y
+			var a_lo_largo: float = p.pos.x if (cruce == "N" or cruce == "S") else p.pos.y
 			if absf(a_lo_largo - centro_salida) < 75.0:
 				return true
 	if giro != "izquierda":
@@ -755,7 +788,7 @@ func _sortear_distraccion(lluvia: bool) -> bool:
 # ------------------------------------------------------
 func _cerca_del_cruce() -> bool:
 	var d := distancia_a_interseccion()
-	return d > -(2.0 * Entorno.mitad_calle() + 80.0) and d < 140.0
+	return d > -(2.0 * Entorno.semi_cruce(direccion) + 80.0) and d < 140.0
 
 
 func mover(semaforo: Semaforo, vehiculos: Array, peatones: Array, ambulancias: Array, giradores: Array) -> void:
@@ -772,7 +805,7 @@ func mover(semaforo: Semaforo, vehiculos: Array, peatones: Array, ambulancias: A
 		_mover_chocado()
 		return
 
-	if not Ajustes.giros_activados and giro != "" and not girando:
+	if not Ajustes.giros_activados and giro != "" and not girando and Entorno.puede_recto(direccion):
 		giro = ""
 
 	# 1. Cambio de carril (transición lateral suave)
@@ -954,246 +987,200 @@ func mover(semaforo: Semaforo, vehiculos: Array, peatones: Array, ambulancias: A
 
 
 # ------------------------------------------------------
-# Representación en pantalla
+# Representación 3D
 # ------------------------------------------------------
+static var _mat_faro: StandardMaterial3D = null
+static var _mat_freno_on: StandardMaterial3D = null
+static var _mat_freno_off: StandardMaterial3D = null
+static var _mat_intermitente: StandardMaterial3D = null
+static var _mat_baliza_roja: StandardMaterial3D = null
+static var _mat_baliza_azul: StandardMaterial3D = null
+static var _mat_anillo: StandardMaterial3D = null
+
+
+static func _emisivo(albedo: Color, emision: Color, energia: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = albedo
+	m.emission_enabled = true
+	m.emission = emision
+	m.emission_energy_multiplier = energia
+	m.roughness = 0.3
+	return m
+
+
+static func _preparar_materiales() -> void:
+	if _mat_faro != null:
+		return
+	_mat_faro = _emisivo(Color(1.0, 0.97, 0.85), Color(1.0, 0.95, 0.80), 0.6)
+	_mat_freno_on = _emisivo(Color(1.0, 0.15, 0.12), Color(1.0, 0.1, 0.08), 3.0)
+	_mat_freno_off = _emisivo(Color(0.40, 0.05, 0.05), Color(0.5, 0.04, 0.04), 0.25)
+	_mat_intermitente = _emisivo(Color(1.0, 0.6, 0.05), Color(1.0, 0.55, 0.0), 4.0)
+	_mat_baliza_roja = _emisivo(Color(1.0, 0.2, 0.2), Color(1.0, 0.1, 0.1), 5.0)
+	_mat_baliza_azul = _emisivo(Color(0.25, 0.45, 1.0), Color(0.15, 0.35, 1.0), 5.0)
+	_mat_anillo = _emisivo(Color(1.0, 0.85, 0.1), Color(1.0, 0.8, 0.0), 2.0)
+
+
+static func ajustar_materiales_ambiente() -> void:
+	## Los faros brillan más cuando hace falta (de noche o con lluvia).
+	_preparar_materiales()
+	_mat_faro.emission_energy_multiplier = 3.5 if (Ajustes.noche or Ajustes.clima == "lluvia") else 0.6
+
+
+func _pieza(malla: Mesh, material: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = malla
+	mi.material_override = material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _ready() -> void:
+	_preparar_materiales()
+	_cuerpo = MeshInstance3D.new()
+	add_child(_cuerpo)
+	_m_faros = _pieza(null, _mat_faro)
+	_m_frenos = _pieza(null, _mat_freno_off)
+	_m_int_izq = _pieza(null, _mat_intermitente)
+	_m_int_der = _pieza(null, _mat_intermitente)
+	_m_int_izq.visible = false
+	_m_int_der.visible = false
+
+	# Faros: foco que apunta hacia adelante (sólo se enciende de noche o con lluvia)
+	_foco = SpotLight3D.new()
+	_foco.rotation = Vector3(deg_to_rad(-7.0), -PI / 2.0, 0.0)
+	_foco.spot_range = 30.0
+	_foco.spot_angle = 34.0
+	_foco.spot_attenuation = 0.7
+	_foco.light_energy = 7.0
+	_foco.light_color = Color(1.0, 0.95, 0.82)
+	_foco.shadow_enabled = false
+	_foco.visible = false
+	add_child(_foco)
+
+	# Anillo amarillo bajo el vehículo que sigue la cámara
+	var toro := TorusMesh.new()
+	toro.inner_radius = 0.92
+	toro.outer_radius = 1.0
+	toro.rings = 28
+	toro.ring_segments = 6
+	_anillo = _pieza(toro, _mat_anillo)
+	_anillo.position.y = 0.06
+	_anillo.visible = false
+
+	actualizar_modelo()
+	actualizar_luces()
+	sincronizar()
+
+
+func actualizar_modelo() -> void:
+	## Usa el modelo 3D del tipo actual (un vehículo reciclado puede cambiar de tipo).
+	if _cuerpo == null or _tipo_modelo == tipo:
+		return
+	_tipo_modelo = tipo
+	var m := ModelosVehiculo.obtener(tipo)
+	_cuerpo.mesh = m["cuerpo"]
+	_m_faros.mesh = m["faros"]
+	_m_frenos.mesh = m["frenos"]
+	_m_int_izq.mesh = m["int_izq"]
+	_m_int_der.mesh = m["int_der"]
+	_ojos = m["ojos"]
+	_foco.position = m["faro_pos"]
+	var largo: float = m["largo"]
+	_anillo.scale = Vector3(largo * 0.75, 1.0, largo * 0.75)
+	for b in _balizas:
+		b.queue_free()
+	_balizas.clear()
+	if m.has("balizas"):
+		for i in range(2):
+			var caja := BoxMesh.new()
+			caja.size = Vector3(0.32, 0.18, 0.5)
+			var b := _pieza(caja, _mat_baliza_roja if i == 0 else _mat_baliza_azul)
+			b.position = m["balizas"][i]
+			_balizas.append(b)
+		if _onda == null:
+			var toro := TorusMesh.new()
+			toro.inner_radius = 0.985
+			toro.outer_radius = 1.0
+			toro.rings = 64
+			toro.ring_segments = 4
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color = Color(1.0, 0.25, 0.25, 0.4)
+			_onda = _pieza(toro, mat)
+			_onda.position.y = 0.1
+	elif _onda != null:
+		_onda.queue_free()
+		_onda = null
+
+
+func posicion_ojos() -> Vector3:
+	## Posición del conductor (marco local) para la cámara en primera persona.
+	return _ojos
+
+
+func actualizar_luces() -> void:
+	## Los faros se encienden de noche y con lluvia (se llama cuando cambia alguna de las dos).
+	if _foco != null:
+		_foco.visible = (Ajustes.noche or Ajustes.clima == "lluvia") and not chocado
+
+
 func sincronizar() -> void:
-	## Copia la pose lógica al nodo (posición y rotación) para que Godot la dibuje e interpole.
-	position = centro()
-	rotation = angulo if girando else Entorno.ANGULO_DIR[direccion]
-	z_index = 3 if prioridad else (1 if chocado else 0)
+	## Copia la pose lógica al nodo 3D (posición y rumbo) y actualiza luces e intermitentes.
+	position = Vista3D.p3v(centro())
+	rotation.y = -(angulo if girando else Entorno.ANGULO_DIR[direccion])
+	if _cuerpo == null:
+		return
+	actualizar_modelo()
+	var ahora := reloj_ms
+	var parpadeo := (ahora / 220) % 2 == 0
+	if _m_faros.visible == primera_persona:
+		_m_faros.visible = not primera_persona
+		_m_frenos.visible = not primera_persona
+		_int_estado = -1
+	# Sólo se tocan los nodos cuando algo cambió (cada asignación cuesta aunque el valor sea el mismo)
+	var f := 1 if decel_activa else 0
+	if f != _freno_visible:
+		_freno_visible = f
+		_m_frenos.material_override = _mat_freno_on if decel_activa else _mat_freno_off
+	var est := 0
+	if chocado:
+		est = 3 if parpadeo else 0
+	elif senal == "izq" and parpadeo:
+		est = 1
+	elif senal == "der" and parpadeo:
+		est = 2
+	if primera_persona:
+		est = 0                       # desde adentro no se ven los intermitentes propios
+	if est != _int_estado:
+		_int_estado = est
+		_m_int_izq.visible = est == 1 or est == 3
+		_m_int_der.visible = est == 2 or est == 3
+	if prioridad and not chocado:
+		var alterna := (ahora / 140) % 2 == 0
+		var be := 1 if alterna else 2
+		if be != _baliza_estado:
+			_baliza_estado = be
+			_balizas[0].visible = alterna
+			_balizas[1].visible = not alterna
+		var fase := float(ahora % 1400) / 1400.0
+		var radio := Vista3D.m(12.0 + Ajustes.amb_radio * fase)
+		_onda.scale = Vector3(radio, 0.04, radio)
+		(_onda.material_override as StandardMaterial3D).albedo_color.a = 0.45 * (1.0 - fase)
+		_onda.visible = true
+	elif _onda != null:
+		_onda.visible = false
+		if _baliza_estado != 0:
+			_baliza_estado = 0
+			for b in _balizas:
+				b.visible = false
+	var sel := 1 if seleccionado else 0
+	if sel != _anillo_visible:
+		_anillo_visible = sel
+		_anillo.visible = seleccionado
 
 
 func reiniciar_interpolacion() -> void:
 	sincronizar()
 	reset_physics_interpolation()
-
-
-func _ready() -> void:
-	# Haz de luz de los faros: sprite aditivo (más barato que una luz real por vehículo y sin el
-	# límite de 16 luces por elemento que tiene el motor).
-	_haz = Sprite2D.new()
-	_haz.texture = _textura_faro()
-	_haz.scale = Vector2(1.3, 1.3)
-	_haz.position = Vector2(ancho * 0.5, 0.0)      # en el paragolpes delantero
-	_haz.material = _material_aditivo()
-	_haz.visible = false
-	add_child(_haz)
-	actualizar_luces()      # aplica el estado actual (noche / lluvia) aunque se haya creado antes de _ready
-	sincronizar()
-
-
-func actualizar_luces() -> void:
-	## Los faros se encienden de noche y con lluvia (se llama cuando cambia alguna de las dos).
-	if _haz != null:
-		_haz.position = Vector2(ancho * 0.5, 0.0)
-		_haz.visible = (Ajustes.noche or Ajustes.clima == "lluvia") and not chocado
-		# Más intenso cuando el ambiente es oscuro (de noche); tenue de día con lluvia.
-		var intensidad := 0.55 if Ajustes.noche else 0.28
-		_haz.self_modulate = Color(1.0, 0.94, 0.78) * intensidad
-	# De noche los vehículos se aclaran un poco para que no se pierdan en la oscuridad
-	self_modulate = Color(1.75, 1.75, 1.75) if Ajustes.noche else Color.WHITE
-
-
-static func _material_aditivo() -> CanvasItemMaterial:
-	if _mat_aditivo == null:
-		_mat_aditivo = CanvasItemMaterial.new()
-		_mat_aditivo.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-		_mat_aditivo.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	return _mat_aditivo
-
-
-static func _textura_faro() -> Texture2D:
-	## Haz de luz en forma de cono. El origen está en el CENTRO de la imagen y el cono apunta a la
-	## derecha (+x): así el nodo de luz se coloca directamente en el paragolpes delantero.
-	if _tex_faro != null:
-		return _tex_faro
-	var w := 400
-	var h := 170
-	var mitad := w / 2
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	for py in range(h):
-		for px in range(mitad, w):
-			var u := float(px - mitad) / mitad
-			var v := (float(py) - h / 2.0) / (h / 2.0)
-			var ancho_cono := 0.22 + 0.78 * u
-			var a := maxf(0.0, 1.0 - absf(v) / ancho_cono)
-			a = pow(a, 0.9) * pow(1.0 - u, 0.8)
-			img.set_pixel(px, py, Color(1, 1, 1, a))
-	_tex_faro = ImageTexture.create_from_image(img)
-	return _tex_faro
-
-
-static func _rrect(r: Rect2, radio: float, seg: int = 4) -> PackedVector2Array:
-	## Polígono de un rectángulo con las esquinas redondeadas.
-	radio = minf(radio, minf(r.size.x, r.size.y) / 2.0)
-	var pts := PackedVector2Array()
-	var esquinas := [
-		[Vector2(r.position.x + r.size.x - radio, r.position.y + radio), -PI / 2.0],
-		[Vector2(r.position.x + r.size.x - radio, r.position.y + r.size.y - radio), 0.0],
-		[Vector2(r.position.x + radio, r.position.y + r.size.y - radio), PI / 2.0],
-		[Vector2(r.position.x + radio, r.position.y + radio), PI],
-	]
-	for e in esquinas:
-		var centro_e: Vector2 = e[0]
-		var a0: float = e[1]
-		for i in range(seg + 1):
-			var ang := a0 + (PI / 2.0) * float(i) / seg
-			pts.append(centro_e + Vector2(cos(ang), sin(ang)) * radio)
-	return pts
-
-
-static func _desplazar(pts: PackedVector2Array, d: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for p in pts:
-		out.append(p + d)
-	return out
-
-
-static func _cerrar(pts: PackedVector2Array) -> PackedVector2Array:
-	var out := pts.duplicate()
-	out.append(pts[0])
-	return out
-
-
-func _draw() -> void:
-	var L := ancho
-	var W := alto
-	var hl := L * 0.5
-	var hw := W * 0.5
-	var ahora := Time.get_ticks_msec()
-	var parpadeo := (ahora / 220) % 2 == 0
-
-	# Sirena de la ambulancia: onda que se expande hasta el radio de cesión del paso
-	if prioridad and not chocado:
-		var fase := float(ahora % 1400) / 1400.0
-		draw_arc(Vector2.ZERO, 12.0 + Ajustes.amb_radio * fase, 0.0, TAU, 64, Color(1.0, 0.3, 0.3, 0.30 * (1.0 - fase)), 3.0, true)
-
-	# Sombra (la luz viene de arriba a la izquierda: cae hacia abajo-derecha en el mundo)
-	var off := Vector2(5.0, 6.0).rotated(-global_rotation)
-	draw_colored_polygon(_desplazar(_rrect(Rect2(-hl, -hw, L, W), 7.0), off), Color(0, 0, 0, 0.28))
-
-	# Ruedas
-	var rueda := Color(0.08, 0.08, 0.09)
-	var xs_ruedas: Array = [-hl * 0.62, hl * 0.55]
-	if tipo == "colectivo":
-		xs_ruedas = [-hl * 0.66, hl * 0.60]
-	elif tipo == "camion":
-		xs_ruedas = [-hl * 0.55, -hl * 0.30, hl * 0.58]
-	for xr in xs_ruedas:
-		draw_rect(Rect2(xr - 6.5, -hw - 1.8, 13.0, 4.0), rueda)
-		draw_rect(Rect2(xr - 6.5, hw - 2.2, 13.0, 4.0), rueda)
-
-	# Carrocería según el tipo
-	match tipo:
-		"camion":
-			_dibujar_camion(L, W, hl, hw)
-		"colectivo":
-			_dibujar_colectivo(L, W, hl, hw)
-		"ambulancia":
-			_dibujar_ambulancia(L, W, hl, hw, ahora)
-		_:
-			_dibujar_auto(L, W, hl, hw)
-
-	# Faros (adelante) y luces de freno (atrás)
-	draw_circle(Vector2(hl - 1.5, -hw * 0.62), 2.6, Color(1.0, 0.97, 0.80))
-	draw_circle(Vector2(hl - 1.5, hw * 0.62), 2.6, Color(1.0, 0.97, 0.80))
-	var freno := Color(1.0, 0.18, 0.15) if decel_activa else Color(0.45, 0.04, 0.04)
-	draw_rect(Rect2(-hl, -hw * 0.78, 2.6, hw * 0.46), freno)
-	draw_rect(Rect2(-hl, hw * 0.32, 2.6, hw * 0.46), freno)
-	if decel_activa:
-		draw_circle(Vector2(-hl - 1.0, -hw * 0.55), 5.0, Color(1.0, 0.2, 0.15, 0.30))
-		draw_circle(Vector2(-hl - 1.0, hw * 0.55), 5.0, Color(1.0, 0.2, 0.15, 0.30))
-
-	# Intermitentes (cambio de carril / giro) y balizas de emergencia (chocado)
-	var naranja := Color(1.0, 0.55, 0.0)
-	if chocado:
-		draw_colored_polygon(_rrect(Rect2(-hl, -hw, L, W), 7.0), Color(0, 0, 0, 0.30))
-		if parpadeo:
-			for p in [Vector2(-hl + 3, -hw + 3), Vector2(hl - 3, -hw + 3), Vector2(-hl + 3, hw - 3), Vector2(hl - 3, hw - 3)]:
-				draw_circle(p, 2.4, naranja)
-				draw_circle(p, 6.0, Color(1.0, 0.55, 0.0, 0.35))
-	elif senal != "" and parpadeo:
-		var yl := -hw + 1.5 if senal == "izq" else hw - 1.5
-		for xl in [hl - 3.0, -hl + 3.0]:
-			draw_circle(Vector2(xl, yl), 2.5, naranja)
-			draw_circle(Vector2(xl, yl), 6.0, Color(1.0, 0.55, 0.0, 0.35))
-
-
-func _dibujar_auto(L: float, W: float, hl: float, hw: float) -> void:
-	var cuerpo := _rrect(Rect2(-hl, -hw, L, W), 8.0)
-	draw_colored_polygon(cuerpo, color)
-	draw_colored_polygon(_rrect(Rect2(-hl + 3, -hw + 3, L - 6, W - 6), 6.0), color.lightened(0.10))
-	# cabina
-	var cabina := Rect2(-L * 0.27, -hw + 3.5, L * 0.42, W - 7.0)
-	draw_colored_polygon(_rrect(cabina, 4.0), color.darkened(0.15))
-	var vidrio := Color(0.60, 0.80, 0.95)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(L * 0.15, -hw + 4.5), Vector2(L * 0.31, -hw + 7.5),
-		Vector2(L * 0.31, hw - 7.5), Vector2(L * 0.15, hw - 4.5)]), vidrio)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-L * 0.27, -hw + 4.5), Vector2(-L * 0.35, -hw + 7.5),
-		Vector2(-L * 0.35, hw - 7.5), Vector2(-L * 0.27, hw - 4.5)]), vidrio.darkened(0.12))
-	draw_rect(Rect2(-L * 0.25, -hw + 5.0, L * 0.38, W - 10.0), color.lightened(0.22))
-	draw_polyline(_cerrar(cuerpo), color.darkened(0.45), 1.4, true)
-
-
-func _dibujar_camion(L: float, W: float, hl: float, hw: float) -> void:
-	# caja de carga (atrás) y cabina (adelante)
-	var caja := _rrect(Rect2(-hl, -hw, L * 0.68, W), 4.0)
-	draw_colored_polygon(caja, Color(0.86, 0.87, 0.90))
-	draw_polyline(_cerrar(caja), Color(0.45, 0.47, 0.52), 1.4, true)
-	for i in range(1, 6):
-		var xr := -hl + L * 0.68 * i / 6.0
-		draw_line(Vector2(xr, -hw + 2), Vector2(xr, hw - 2), Color(0.70, 0.72, 0.77), 1.2)
-	var cab := _rrect(Rect2(-hl + L * 0.69, -hw + 1.0, L * 0.31, W - 2.0), 6.0)
-	draw_colored_polygon(cab, color)
-	draw_colored_polygon(_rrect(Rect2(-hl + L * 0.72, -hw + 4.0, L * 0.12, W - 8.0), 3.0), color.lightened(0.18))
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(hl - L * 0.14, -hw + 4.0), Vector2(hl - L * 0.04, -hw + 6.5),
-		Vector2(hl - L * 0.04, hw - 6.5), Vector2(hl - L * 0.14, hw - 4.0)]), Color(0.60, 0.80, 0.95))
-	draw_polyline(_cerrar(cab), color.darkened(0.45), 1.4, true)
-
-
-func _dibujar_colectivo(L: float, W: float, hl: float, hw: float) -> void:
-	var cuerpo := _rrect(Rect2(-hl, -hw, L, W), 9.0)
-	draw_colored_polygon(cuerpo, color)
-	draw_colored_polygon(_rrect(Rect2(-hl + 3, -hw + 3, L - 6, W - 6), 7.0), color.lightened(0.10))
-	# ventanas del techo y aire acondicionado
-	var vidrio := Color(0.60, 0.80, 0.95)
-	for i in range(7):
-		var xv := -hl + 10.0 + i * (L - 36.0) / 7.0
-		draw_rect(Rect2(xv, -hw + 3.0, (L - 36.0) / 7.0 - 3.0, 5.0), vidrio)
-		draw_rect(Rect2(xv, hw - 8.0, (L - 36.0) / 7.0 - 3.0, 5.0), vidrio)
-	draw_rect(Rect2(-hl + 22.0, -hw * 0.30, L - 80.0, hw * 0.60), color.darkened(0.12))
-	# parabrisas y luneta
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(hl - 11.0, -hw + 4.0), Vector2(hl - 3.0, -hw + 7.0),
-		Vector2(hl - 3.0, hw - 7.0), Vector2(hl - 11.0, hw - 4.0)]), vidrio)
-	draw_rect(Rect2(-hl + 2.0, -hw + 6.0, 5.0, W - 12.0), vidrio.darkened(0.15))
-	draw_polyline(_cerrar(cuerpo), color.darkened(0.45), 1.4, true)
-
-
-func _dibujar_ambulancia(L: float, W: float, hl: float, hw: float, ahora: int) -> void:
-	var cuerpo := _rrect(Rect2(-hl, -hw, L, W), 8.0)
-	draw_colored_polygon(cuerpo, color)
-	draw_rect(Rect2(-hl + 4.0, -hw + 2.0, L - 22.0, 3.0), Color(0.85, 0.12, 0.12))
-	draw_rect(Rect2(-hl + 4.0, hw - 5.0, L - 22.0, 3.0), Color(0.85, 0.12, 0.12))
-	# cruz roja en el techo
-	draw_rect(Rect2(-hl * 0.45 - 3.0, -8.0, 6.0, 16.0), Color(0.85, 0.10, 0.10))
-	draw_rect(Rect2(-hl * 0.45 - 8.0, -3.0, 16.0, 6.0), Color(0.85, 0.10, 0.10))
-	# cabina y parabrisas
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(hl - 15.0, -hw + 3.5), Vector2(hl - 3.0, -hw + 6.5),
-		Vector2(hl - 3.0, hw - 6.5), Vector2(hl - 15.0, hw - 3.5)]), Color(0.60, 0.80, 0.95))
-	# barra de balizas que alterna rojo / azul
-	var alterna := (ahora / 140) % 2 == 0
-	var rojo := Color(1.0, 0.2, 0.2)
-	var azul := Color(0.25, 0.45, 1.0)
-	var c1 := rojo if alterna else azul
-	var c2 := azul if alterna else rojo
-	draw_rect(Rect2(hl - 24.0, -hw + 2.0, 5.0, W - 4.0), Color(0.2, 0.2, 0.22))
-	draw_circle(Vector2(hl - 21.5, -hw * 0.45), 3.2, c1)
-	draw_circle(Vector2(hl - 21.5, hw * 0.45), 3.2, c2)
-	draw_circle(Vector2(hl - 21.5, -hw * 0.45), 9.0, Color(c1.r, c1.g, c1.b, 0.32))
-	draw_circle(Vector2(hl - 21.5, hw * 0.45), 9.0, Color(c2.r, c2.g, c2.b, 0.32))
-	draw_polyline(_cerrar(cuerpo), Color(0.55, 0.55, 0.58), 1.4, true)

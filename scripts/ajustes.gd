@@ -17,6 +17,14 @@ const DEFAULTS := {
 		"duracion_semaforo_s": 6.0,
 		"escala_px_por_metro": 15.0,
 	},
+	"interseccion": {
+		"carriles_h": 0,     # carriles por sentido; 0 = según simulacion.tipo_avenida (2 estrecha, 3 ancha)
+		"carriles_v": 0,
+		"brazos": {"O": true, "E": true, "N": true, "S": true},
+		"flujo": {"O": 100, "E": 100, "N": 100, "S": 100},    # % del caudal que entra por cada brazo
+		"verde_h_s": 0.0,    # 0 = según simulacion.duracion_semaforo_s
+		"verde_v_s": 0.0,
+	},
 	"idm": {
 		"s0": 35.0,
 		"T_frames": 20.0,
@@ -95,6 +103,14 @@ static var ambiente: Color = Color.WHITE      # color de ambiente actual (lo fij
 static var target_vehiculos: int = 10
 static var velocidad_multiplicador: float = 1.0
 static var duracion_semaforo_segundos: float = 6.0
+
+# --- Intersección (la arma el editor del menú) ---
+static var carriles_h: int = 2          # carriles por sentido de la calle horizontal (este-oeste)
+static var carriles_v: int = 2          # carriles por sentido de la calle vertical (norte-sur)
+static var brazos: Dictionary = {"O": true, "E": true, "N": true, "S": true}
+static var flujo: Dictionary = {"O": 100, "E": 100, "N": 100, "S": 100}
+static var verde_h_s: float = 6.0       # duración del verde de la calle horizontal
+static var verde_v_s: float = 6.0       # duración del verde de la calle vertical
 
 # --- Interruptores de las mejoras ---
 static var giros_activados: bool = true
@@ -203,8 +219,10 @@ static func leer_config(ruta: String = RUTA_CONFIG) -> Dictionary:
 	return c
 
 
-static func cargar(ruta: String = RUTA_CONFIG) -> void:
+static func cargar(ruta: String = "") -> void:
 	## Lee config.json y deja todas las variables globales con sus valores iniciales.
+	if ruta == "":
+		ruta = ruta_lectura()
 	cfg = leer_config(ruta)
 	ANCHO = int(cfg["pantalla"]["ancho"])
 	ALTO = int(cfg["pantalla"]["alto"])
@@ -217,6 +235,7 @@ static func cargar(ruta: String = RUTA_CONFIG) -> void:
 	target_vehiculos = int(cfg["simulacion"]["vehiculos_objetivo"])
 	velocidad_multiplicador = float(cfg["simulacion"]["velocidad_multiplicador"])
 	duracion_semaforo_segundos = float(cfg["simulacion"]["duracion_semaforo_s"])
+	_cargar_interseccion()
 	giros_activados = cfg["giros"]["activado"]
 	peatones_activados = cfg["peatones"]["activado"]
 	ambulancias_activadas = cfg["ambulancias"]["activado"]
@@ -266,3 +285,140 @@ static func cargar(ruta: String = RUTA_CONFIG) -> void:
 static func px_frame_a_kmh(velocidad: float) -> float:
 	## Convierte una velocidad en px/cuadro a km/h usando la escala de la simulación.
 	return velocidad * FPS * 3.6 / PX_POR_METRO
+
+
+# ======================================================
+# Intersección: lectura, validación, presets y guardado
+# ======================================================
+const NOMBRES_BRAZOS: Array[String] = ["O", "E", "N", "S"]
+
+
+static func _cargar_interseccion() -> void:
+	var inter: Dictionary = cfg["interseccion"]
+	var base := 3 if cfg["simulacion"]["tipo_avenida"] == "ancha" else 2
+	var ch := int(inter["carriles_h"])
+	var cv := int(inter["carriles_v"])
+	carriles_h = clampi(ch if ch > 0 else base, 1, 4)
+	carriles_v = clampi(cv if cv > 0 else base, 1, 4)
+	brazos = {}
+	flujo = {}
+	for b in NOMBRES_BRAZOS:
+		brazos[b] = bool(inter["brazos"][b])
+		flujo[b] = clampi(int(inter["flujo"][b]), 0, 200)
+	var vh := float(inter["verde_h_s"])
+	var vv := float(inter["verde_v_s"])
+	verde_h_s = clampf(vh if vh > 0.0 else duracion_semaforo_segundos, 2.0, 30.0)
+	verde_v_s = clampf(vv if vv > 0.0 else duracion_semaforo_segundos, 2.0, 30.0)
+	duracion_semaforo_segundos = verde_h_s
+	normalizar_interseccion()
+
+
+static func normalizar_interseccion() -> void:
+	## Deja la intersección en un estado válido: al menos 3 brazos y algún caudal de entrada.
+	var cantidad := 0
+	for b in NOMBRES_BRAZOS:
+		if brazos[b]:
+			cantidad += 1
+	if cantidad < 3:
+		for b in NOMBRES_BRAZOS:
+			brazos[b] = true
+	var total := 0
+	for b in NOMBRES_BRAZOS:
+		if brazos[b]:
+			total += int(flujo[b])
+	if total <= 0:
+		for b in NOMBRES_BRAZOS:
+			flujo[b] = 100
+	actualizar_tipo()
+
+
+static func actualizar_tipo() -> void:
+	## `tipo_avenida` es una etiqueta: "estrecha", "ancha" o "personalizada".
+	var todos: bool = brazos["O"] and brazos["E"] and brazos["N"] and brazos["S"]
+	if todos and carriles_h == carriles_v and (carriles_h == 2 or carriles_h == 3):
+		tipo_avenida = "ancha" if carriles_h == 3 else "estrecha"
+	else:
+		tipo_avenida = "personalizada"
+
+
+static func aplicar_preset(nombre: String) -> void:
+	var n := 3 if nombre == "ancha" else 2
+	carriles_h = n
+	carriles_v = n
+	for b in NOMBRES_BRAZOS:
+		brazos[b] = true
+	actualizar_tipo()
+
+
+static func restablecer_interseccion() -> void:
+	carriles_h = 2
+	carriles_v = 2
+	for b in NOMBRES_BRAZOS:
+		brazos[b] = true
+		flujo[b] = 100
+	verde_h_s = 6.0
+	verde_v_s = 6.0
+	duracion_semaforo_segundos = 6.0
+	actualizar_tipo()
+
+
+static func firma_interseccion() -> String:
+	## Identifica la GEOMETRÍA (si cambia hay que reconstruir el mundo 3D); no incluye caudales ni tiempos.
+	var partes: Array[String] = [str(carriles_h), str(carriles_v)]
+	for b in NOMBRES_BRAZOS:
+		partes.append("1" if brazos[b] else "0")
+	return "|".join(partes)
+
+
+static func descripcion_interseccion() -> String:
+	var faltan: Array[String] = []
+	for b in ["N", "S", "E", "O"]:
+		if not brazos[b]:
+			faltan.append(b)
+	var forma := "cruz" if faltan.is_empty() else "T sin " + ", ".join(faltan)
+	return "%dx%d %s" % [carriles_h, carriles_v, forma]
+
+
+static func datos_interseccion() -> Dictionary:
+	return {
+		"carriles_h": carriles_h,
+		"carriles_v": carriles_v,
+		"brazos": brazos.duplicate(),
+		"flujo": flujo.duplicate(),
+		"verde_h_s": verde_h_s,
+		"verde_v_s": verde_v_s,
+	}
+
+
+static func ruta_lectura() -> String:
+	## Ejecutado desde el editor se usa res://config.json; exportado, el de la carpeta de usuario si existe.
+	if not OS.has_feature("editor") and FileAccess.file_exists("user://config.json"):
+		return "user://config.json"
+	return RUTA_CONFIG
+
+
+static func ruta_guardado() -> String:
+	if OS.has_feature("editor"):
+		return ProjectSettings.globalize_path(RUTA_CONFIG)
+	return OS.get_user_data_dir().path_join("config.json")
+
+
+static func guardar_interseccion() -> String:
+	## Guarda la intersección actual en config.json (conservando el resto del archivo).
+	## Devuelve la ruta escrita, o "" si falló.
+	var datos: Dictionary = {}
+	var ruta_actual := ruta_lectura()
+	if FileAccess.file_exists(ruta_actual):
+		var f := FileAccess.open(ruta_actual, FileAccess.READ)
+		var leido: Variant = JSON.parse_string(f.get_as_text())
+		f.close()
+		if typeof(leido) == TYPE_DICTIONARY:
+			datos = leido
+	datos["interseccion"] = datos_interseccion()
+	var ruta := ruta_guardado()
+	var w := FileAccess.open(ruta, FileAccess.WRITE)
+	if w == null:
+		return ""
+	w.store_string(JSON.stringify(datos, "  "))
+	w.close()
+	return ruta

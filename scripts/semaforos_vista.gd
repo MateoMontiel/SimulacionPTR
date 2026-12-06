@@ -1,114 +1,175 @@
 class_name SemaforosVista
-extends Node2D
-## Dibuja los cuatro semáforos de la intersección (con su resplandor y, de noche, su luz) y los
-## indicadores de las sendas peatonales.
+extends Node3D
+## Semáforos 3D de la intersección: cuatro postes en las esquinas, con el cabezal mirando hacia el
+## tránsito que debe obedecerlo, más los indicadores de las sendas peatonales. De noche cada lámpara
+## encendida ilumina los alrededores.
 
 var sim: Simulacion
-var _luces: Array[PointLight2D] = []
 
-const C_ROJO := Color(1.0, 0.16, 0.14)
-const C_AMARILLO := Color(1.0, 0.82, 0.10)
-const C_VERDE := Color(0.18, 1.0, 0.45)
-const C_ROJO_OFF := Color(0.31, 0.08, 0.08)
-const C_AMARILLO_OFF := Color(0.31, 0.27, 0.04)
-const C_VERDE_OFF := Color(0.04, 0.31, 0.12)
+var _raiz: Node3D = null
+var _cabezas: Array = []          # por cabezal: {"lamparas": [3 MeshInstance3D], "luz": OmniLight3D, "dir": 0 horizontal / 1 vertical}
+var _peatones: Array = []         # por indicador: {"disco": MeshInstance3D, "cruce": String}
+var _ultimo: String = ""
+
+static var _mats: Dictionary = {}
+
+const NOMBRES := ["rojo", "amarillo", "verde"]
+const COLORES_ON := [Color(1.0, 0.16, 0.14), Color(1.0, 0.82, 0.10), Color(0.18, 1.0, 0.45)]
+const COLORES_OFF := [Color(0.22, 0.05, 0.05), Color(0.22, 0.19, 0.03), Color(0.03, 0.20, 0.08)]
+
+
+static func _preparar() -> void:
+	if not _mats.is_empty():
+		return
+	for i in range(3):
+		var on := StandardMaterial3D.new()
+		on.albedo_color = COLORES_ON[i]
+		on.emission_enabled = true
+		on.emission = COLORES_ON[i]
+		on.emission_energy_multiplier = 4.0
+		_mats["on%d" % i] = on
+		var off := StandardMaterial3D.new()
+		off.albedo_color = COLORES_OFF[i]
+		off.roughness = 0.3
+		_mats["off%d" % i] = off
+	var poste := StandardMaterial3D.new()
+	poste.albedo_color = Color(0.20, 0.21, 0.23)
+	poste.roughness = 0.6
+	poste.metallic = 0.5
+	_mats["poste"] = poste
+	var caja := StandardMaterial3D.new()
+	caja.albedo_color = Color(0.07, 0.07, 0.08)
+	caja.roughness = 0.5
+	_mats["caja"] = caja
 
 
 func _ready() -> void:
-	z_index = 2
-	for i in range(4):
-		var luz := PointLight2D.new()
-		luz.texture = Mundo._textura_radial()
-		luz.texture_scale = 0.55
-		luz.energy = 0.95
-		luz.range_item_cull_mask = 3
-		luz.enabled = false
-		add_child(luz)
-		_luces.append(luz)
+	_preparar()
+	reconstruir()
+
+
+func reconstruir() -> void:
+	## Vuelve a ubicar los semáforos (cambia con el ancho de la avenida).
+	_preparar()
+	if _raiz != null:
+		_raiz.queue_free()
+	_raiz = Node3D.new()
+	add_child(_raiz)
+	_cabezas.clear()
+	_peatones.clear()
+	var ct := Vista3D.centro_mundo()
+	var ox := Vista3D.m(Entorno.mitad_v()) + 2.0       # separación lateral al centro (calle vertical)
+	var oz := Vista3D.m(Entorno.mitad_h()) + 2.0       # ... y (calle horizontal)
+	# [posición, 0 = controla la calle horizontal / 1 = la vertical, giro del cabezal para mirar al tránsito, brazo]
+	var datos := [
+		[Vector3(ct.x - ox, 0, ct.z + oz), 0, PI, "O"],            # derecha (viene del oeste): mira al oeste
+		[Vector3(ct.x + ox, 0, ct.z - oz), 0, 0.0, "E"],           # izquierda (viene del este): mira al este
+		[Vector3(ct.x - ox, 0, ct.z - oz), 1, PI / 2.0, "N"],      # abajo (viene del norte): mira al norte
+		[Vector3(ct.x + ox, 0, ct.z + oz), 1, -PI / 2.0, "S"],     # arriba (viene del sur): mira al sur
+	]
+	for d in datos:
+		if Entorno.existe(d[3]):
+			_crear_cabezal(d[0], d[1], d[2])
+	for nombre in ["O", "E", "N", "S"]:
+		if not Entorno.existe(nombre):
+			continue
+		var r := Entorno.rect_cruce(nombre)
+		var rm := Rect2(Vista3D.m(r.position.x), Vista3D.m(r.position.y), Vista3D.m(r.size.x), Vista3D.m(r.size.y))
+		if nombre == "O" or nombre == "E":
+			_crear_indicador_peaton(Vector3(rm.get_center().x, 0, rm.position.y - 0.7), nombre)
+			_crear_indicador_peaton(Vector3(rm.get_center().x, 0, rm.end.y + 0.7), nombre)
+		else:
+			_crear_indicador_peaton(Vector3(rm.position.x - 0.7, 0, rm.get_center().y), nombre)
+			_crear_indicador_peaton(Vector3(rm.end.x + 0.7, 0, rm.get_center().y), nombre)
+	_ultimo = ""
+
+
+func _malla(malla: Mesh, material: Material, pos: Vector3, padre: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = malla
+	mi.material_override = material
+	mi.position = pos
+	padre.add_child(mi)
+	return mi
+
+
+func _crear_cabezal(base: Vector3, controla: int, giro: float) -> void:
+	var y0 := 0.15
+	var cil := CylinderMesh.new()
+	cil.top_radius = 0.07
+	cil.bottom_radius = 0.09
+	cil.height = 4.4
+	cil.radial_segments = 8
+	_malla(cil, _mats["poste"], Vector3(base.x, y0 + 2.2, base.z), _raiz)
+
+	var cab := Node3D.new()
+	cab.position = Vector3(base.x, y0 + 4.9, base.z)
+	cab.rotation.y = giro
+	_raiz.add_child(cab)
+	var caja := BoxMesh.new()
+	caja.size = Vector3(0.38, 1.30, 0.46)
+	_malla(caja, _mats["caja"], Vector3.ZERO, cab)
+	var visera := BoxMesh.new()
+	visera.size = Vector3(0.20, 0.05, 0.44)
+	var disco := CylinderMesh.new()
+	disco.top_radius = 0.17
+	disco.bottom_radius = 0.17
+	disco.height = 0.05
+	disco.radial_segments = 14
+	var lamparas: Array = []
+	for i in range(3):
+		var y := 0.43 - 0.43 * i
+		_malla(visera, _mats["caja"], Vector3(0.24, y + 0.19, 0), cab)
+		var l := _malla(disco, _mats["off%d" % i], Vector3(0.20, y, 0), cab)
+		l.rotation.z = -PI / 2.0     # el disco mira hacia +X (de cara al tránsito)
+		lamparas.append(l)
+	var luz := OmniLight3D.new()
+	luz.position = Vector3(1.2, 0.0, 0.0)
+	luz.omni_range = 8.0
+	luz.light_energy = 2.5
+	luz.shadow_enabled = false
+	luz.visible = false
+	cab.add_child(luz)
+	_cabezas.append({"lamparas": lamparas, "luz": luz, "dir": controla})
+
+
+func _crear_indicador_peaton(base: Vector3, cruce: String) -> void:
+	var y0 := 0.15
+	var cil := CylinderMesh.new()
+	cil.top_radius = 0.05
+	cil.bottom_radius = 0.06
+	cil.height = 1.8
+	cil.radial_segments = 6
+	_malla(cil, _mats["poste"], Vector3(base.x, y0 + 0.9, base.z), _raiz)
+	var caja := BoxMesh.new()
+	caja.size = Vector3(0.28, 0.34, 0.28)
+	_malla(caja, _mats["caja"], Vector3(base.x, y0 + 1.95, base.z), _raiz)
+	var disco := SphereMesh.new()
+	disco.radius = 0.11
+	disco.height = 0.22
+	disco.radial_segments = 8
+	disco.rings = 4
+	var d := _malla(disco, _mats["on0"], Vector3(base.x, y0 + 1.95, base.z), _raiz)
+	d.scale = Vector3(1.5, 1.5, 1.5)
+	_peatones.append({"disco": d, "cruce": cruce})
 
 
 func _process(_delta: float) -> void:
-	queue_redraw()
-
-
-func _cabezas() -> Array:
-	## [posición, orientación vertical?, estado]. Los postes quedan en las esquinas, 30 px más allá del borde.
-	var off := Entorno.mitad_calle() + 30.0
-	var cx := Entorno.centro_x()
-	var cy := Entorno.centro_y()
-	var s := sim.semaforo
-	return [
-		[Vector2(cx - off, cy + off), true, s.horizontal],    # derecha
-		[Vector2(cx + off, cy - off), true, s.horizontal],    # izquierda
-		[Vector2(cx - off, cy - off), false, s.vertical],     # abajo
-		[Vector2(cx + off, cy + off), false, s.vertical],     # arriba
-	]
-
-
-func _draw() -> void:
-	if sim == null:
+	if sim == null or _raiz == null:
 		return
-	var cabezas := _cabezas()
-	for i in range(cabezas.size()):
-		_dibujar_cabeza(cabezas[i][0], cabezas[i][1], cabezas[i][2])
-		var luz := _luces[i]
-		luz.enabled = Ajustes.noche
-		luz.position = cabezas[i][0]
-		luz.color = _color_estado(cabezas[i][2])
-
-	# Indicadores para peatones (verde = pueden cruzar)
 	var s := sim.semaforo
-	for nombre in ["O", "E", "N", "S"]:
-		var r := Entorno.rect_cruce(nombre)
-		var camina := Peaton.senal_peaton(nombre, s)
-		if nombre == "O" or nombre == "E":
-			_luz_peaton(Vector2(r.get_center().x, r.position.y - 9.0), camina)
-			_luz_peaton(Vector2(r.get_center().x, r.end.y + 9.0), camina)
-		else:
-			_luz_peaton(Vector2(r.position.x - 9.0, r.get_center().y), camina)
-			_luz_peaton(Vector2(r.end.x + 9.0, r.get_center().y), camina)
-
-
-static func _color_estado(estado: String) -> Color:
-	if estado == "rojo":
-		return C_ROJO
-	if estado == "amarillo":
-		return C_AMARILLO
-	return C_VERDE
-
-
-func _luz_peaton(pos: Vector2, camina: bool) -> void:
-	draw_circle(pos + Vector2(1.5, 2.0), 6.0, Color(0, 0, 0, 0.3))
-	draw_circle(pos, 6.0, Color(0.10, 0.10, 0.12))
-	var c := C_VERDE if camina else C_ROJO
-	draw_circle(pos, 3.8, c)
-	draw_circle(pos, 8.5, Color(c.r, c.g, c.b, 0.25))
-
-
-func _dibujar_cabeza(pos: Vector2, vertical: bool, estado: String) -> void:
-	var w := 24.0 if vertical else 60.0
-	var h := 60.0 if vertical else 24.0
-	var caja := Rect2(pos - Vector2(w, h) / 2.0, Vector2(w, h))
-	# sombra, poste y caja
-	draw_rect(Rect2(caja.position + Vector2(4, 5), caja.size), Color(0, 0, 0, 0.30))
-	draw_circle(pos, 5.0, Color(0.38, 0.38, 0.40))
-	draw_colored_polygon(Mundo._rect_redondeado(caja, 5.0, 3), Color(0.06, 0.06, 0.07))
-	var borde := Mundo._rect_redondeado(caja, 5.0, 3)
-	borde.append(borde[0])
-	draw_polyline(borde, Color(0.24, 0.24, 0.27), 2.0, true)
-
-	var luces: Array
-	if vertical:
-		luces = [pos + Vector2(0, -18), pos, pos + Vector2(0, 18)]
-	else:
-		luces = [pos + Vector2(-18, 0), pos, pos + Vector2(18, 0)]
-	var apagadas := [C_ROJO_OFF, C_AMARILLO_OFF, C_VERDE_OFF]
-	var encendidas := [C_ROJO, C_AMARILLO, C_VERDE]
-	var nombres := ["rojo", "amarillo", "verde"]
-	for k in range(3):
-		var on: bool = estado == nombres[k]
-		draw_circle(luces[k], 7.0, encendidas[k] if on else apagadas[k])
-		if on:
-			var c: Color = encendidas[k]
-			draw_circle(luces[k], 15.0, Color(c.r, c.g, c.b, 0.22))
-			draw_circle(luces[k], 3.0, Color(1, 1, 1, 0.55))
+	var clave := "%s|%s|%s" % [s.horizontal, s.vertical, str(Ajustes.noche)]
+	if clave == _ultimo:
+		return
+	_ultimo = clave
+	for c in _cabezas:
+		var estado: String = s.horizontal if c["dir"] == 0 else s.vertical
+		var idx: int = NOMBRES.find(estado)
+		for i in range(3):
+			c["lamparas"][i].material_override = _mats[("on%d" if i == idx else "off%d") % i]
+		var luz: OmniLight3D = c["luz"]
+		luz.visible = Ajustes.noche
+		luz.light_color = COLORES_ON[idx]
+	for p in _peatones:
+		var camina := Peaton.senal_peaton(p["cruce"], s)
+		p["disco"].material_override = _mats["on2" if camina else "on0"]

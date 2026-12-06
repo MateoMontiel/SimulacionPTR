@@ -20,6 +20,7 @@ var espera_total_frames: int = 0
 var vehiculos_atendidos: int = 0        # vehículos que ya terminaron su recorrido
 var _salidas_previas: int = 0
 var inicio: String = ""
+var prefijo: String = "simulacion_"
 
 
 func _init() -> void:
@@ -73,6 +74,10 @@ func tiempo_s() -> float:
 	return float(frames) / Ajustes.FPS
 
 
+func campos() -> Array[String]:
+	return CAMPOS_CSV
+
+
 func total_salidas() -> int:
 	return salidas[0] + salidas[1] + salidas[2] + salidas[3]
 
@@ -124,7 +129,7 @@ func muestrear(sim: Simulacion) -> void:
 		"semaforo_h": sim.semaforo.horizontal,
 		"semaforo_v": sim.semaforo.vertical,
 		"clima": Ajustes.clima,
-		"avenida": Ajustes.tipo_avenida,
+		"avenida": Ajustes.descripcion_interseccion(),
 	})
 	_salidas_previas = total
 
@@ -186,10 +191,15 @@ static func _suma(valores: Array) -> float:
 func _config_usada() -> Dictionary:
 	return {
 		"clima_final": Ajustes.clima,
-		"avenida_final": Ajustes.tipo_avenida,
+		"avenida_final": Ajustes.descripcion_interseccion(),
 		"vehiculos_objetivo": Ajustes.target_vehiculos,
 		"velocidad_multiplicador": Ajustes.velocidad_multiplicador,
-		"duracion_semaforo_s": Ajustes.duracion_semaforo_segundos,
+		"verde_horizontal_s": Ajustes.verde_h_s,
+		"verde_vertical_s": Ajustes.verde_v_s,
+		"carriles_horizontal": Ajustes.carriles_h,
+		"carriles_vertical": Ajustes.carriles_v,
+		"brazos": Ajustes.brazos.duplicate(),
+		"caudal_por_brazo_pct": Ajustes.flujo.duplicate(),
 		"giros": Ajustes.giros_activados,
 		"peatones": Ajustes.peatones_activados,
 		"ambulancias": Ajustes.ambulancias_activadas,
@@ -215,7 +225,7 @@ func exportar(peatones_cruzaron: int = 0, carpeta: String = "") -> Array[String]
 	DirAccess.make_dir_recursive_absolute(carpeta)
 
 	var ahora := Time.get_datetime_string_from_system().replace("-", "").replace(":", "").replace("T", "_")
-	var base := carpeta.path_join("simulacion_" + ahora)
+	var base := carpeta.path_join(prefijo + ahora)
 	var sufijo := 1
 	var original := base
 	while FileAccess.file_exists(base + ".csv") or FileAccess.file_exists(base + ".json"):
@@ -228,10 +238,10 @@ func exportar(peatones_cruzaron: int = 0, carpeta: String = "") -> Array[String]
 		var f := FileAccess.open(ruta, FileAccess.WRITE)
 		if f != null:
 			f.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))      # BOM para que Excel lea UTF-8
-			f.store_line(",".join(CAMPOS_CSV))
+			f.store_line(",".join(campos()))
 			for fila in historial:
 				var celdas: PackedStringArray = []
-				for campo in CAMPOS_CSV:
+				for campo in campos():
 					celdas.append(str(fila[campo]))
 				f.store_line(",".join(celdas))
 			f.close()

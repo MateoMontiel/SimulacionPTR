@@ -11,7 +11,7 @@ const C_GRILLA := Color(0.18, 0.21, 0.26)
 const C_TEXTO := Color(0.78, 0.82, 0.88)
 const C_TEXTO_SUAVE := Color(0.51, 0.56, 0.62)
 
-var sim: Simulacion
+var sim                  # Simulacion o SimulacionRed (se usa stats, vehiculos y peatones)
 var modo: int = 0     # 0 líneas, 1 salidas por sentido, 2 composición, 3 eventos
 
 
@@ -55,12 +55,15 @@ func _draw() -> void:
 			_lineas()
 		1:
 			var datos: Array = []
-			for d in range(4):
-				datos.append([Entorno.NOMBRE_SENTIDO[d], sim.stats.salidas[d]])
+			if sim.has_method("datos_salidas"):
+				datos = sim.datos_salidas()
+			else:
+				for d in range(4):
+					datos.append([Entorno.NOMBRE_SENTIDO[d], sim.stats.salidas[d]])
 			_barras(datos)
 		2:
 			var conteo: Dictionary = {}
-			for v: Vehiculo in sim.vehiculos:
+			for v in sim.vehiculos:
 				if not v.eliminar:
 					conteo[v.tipo] = int(conteo.get(v.tipo, 0)) + 1
 			var claves := conteo.keys()
