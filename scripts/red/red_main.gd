@@ -63,6 +63,7 @@ func _ready() -> void:
 	ui = RedUI.new()
 	ui.editor = editor
 	add_child(ui)
+	ui.poner_simulacion(sim)
 	_conectar_ui()
 	if args.has("captura"):
 		await _capturar_edicion(args)
@@ -98,6 +99,9 @@ func _conectar_ui() -> void:
 		Ajustes.clima = "seco" if Ajustes.clima == "lluvia" else "lluvia"
 		_aplicar_ambiente())
 	ui.camara.connect(func() -> void: rig.siguiente_modo())
+	ui.alternar.connect(_alternar)
+	ui.exportar.connect(_exportar)
+	ui.peatones_ritmo.connect(func(d: float) -> void: sim.peatones.por_minuto = clampf(sim.peatones.por_minuto + d, 0.0, 12.0))
 	ui.reiniciar.connect(func() -> void:
 		sim.iniciar(geo)
 		rig.seleccion = null)
@@ -169,6 +173,30 @@ func _cargar_ejemplo(nombre: String) -> void:
 	editor.cambiar_herramienta(editor.herramienta)
 	reconstruir(true)
 	_avisar_problemas()
+
+
+func _alternar(que: String) -> void:
+	match que:
+		"peatones":
+			Ajustes.peatones_activados = not Ajustes.peatones_activados
+		"ambulancias":
+			Ajustes.ambulancias_activadas = not Ajustes.ambulancias_activadas
+		"choques":
+			Ajustes.choques_activados = not Ajustes.choques_activados
+		"graficos":
+			ui.mostrar_graficos = not ui.mostrar_graficos
+			ui.ocultar_todo(_panel_oculto)
+
+
+func _exportar() -> void:
+	if not sim.stats.hay_datos_suficientes():
+		ui.mensaje("Todavía hay pocos datos: dejá correr la simulación unos segundos.", true)
+		return
+	var rutas := sim.stats.exportar(sim.peatones.cruzaron)
+	if rutas.is_empty():
+		ui.mensaje("No se pudo escribir el reporte.", true)
+	else:
+		ui.mensaje("Reporte guardado: " + ", ".join(rutas.map(func(r: String) -> String: return r.get_file())) + "  en  " + Estadisticas.carpeta_reportes())
 
 
 func _cambiar_velocidad(d: int) -> void:
@@ -334,6 +362,12 @@ func _tecla(codigo: Key, ctrl: bool) -> void:
 		KEY_H:
 			_panel_oculto = not _panel_oculto
 			ui.ocultar_todo(_panel_oculto)
+		KEY_G:
+			_alternar("graficos")
+		KEY_E:
+			_exportar()
+		KEY_P:
+			_alternar("peatones")
 		KEY_R:
 			sim.iniciar(geo)
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:

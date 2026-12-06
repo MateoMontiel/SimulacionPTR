@@ -23,10 +23,24 @@ var tiempo: float = 0.0
 var salidas: int = 0
 var espera_total: float = 0.0
 var hay_choques: bool = false
+var peatones: GestorPeatonesRed = GestorPeatonesRed.new()
+var stats: EstadisticasRed = EstadisticasRed.new()
+var efectos: Efectos = null
+var intervalo_ambulancia: float = 45.0
+var proxima_ambulancia: float = 30.0
+var escala_choques: float = 3.0         # multiplica la probabilidad de distracción
+var cola_choques: Array = []            # [t, texto] avisos recientes
 
 var _acum: Dictionary = {}              # extremo -> acumulador de aparición
 var _arboles_ruta: Dictionary = {}      # origen -> {"prev", "dist"}
 var _version_rutas: int = -1
+
+
+func _init() -> void:
+	efectos = Efectos.new()
+	efectos.name = "Efectos"
+	add_child(efectos)
+	peatones.contenedor = self
 
 
 func iniciar(g: RedGeometria) -> void:
@@ -36,6 +50,14 @@ func iniciar(g: RedGeometria) -> void:
 	nodos_rt.clear()
 	for n in red.nodos:
 		nodos_rt[n] = NodoRed.new(geo, n, float(red.nodos[n]["verde"]))
+		(nodos_rt[n] as NodoRed).gestor_peatones = peatones
+	peatones.preparar(geo)
+	peatones.activo = Ajustes.peatones_activados
+	stats.reiniciar()
+	stats.descripcion = "%d nodos, %d tramos" % [red.nodos.size(), red.tramos.size()]
+	proxima_ambulancia = intervalo_ambulancia * randf_range(0.4, 0.8)
+	hay_choques = false
+	cola_choques.clear()
 	_acum.clear()
 	for e in red.extremos():
 		_acum[e] = randf()
@@ -48,6 +70,9 @@ func iniciar(g: RedGeometria) -> void:
 
 func detener() -> void:
 	activa = false
+	peatones.limpiar()
+	if efectos != null:
+		efectos.limpiar()
 	for v: VehiculoRed in vehiculos:
 		v.queue_free()
 	vehiculos.clear()
@@ -64,12 +89,20 @@ func paso() -> void:
 
 func _paso_dt() -> void:
 	tiempo += DT
+	_preparar_emergencias()
 	for n in nodos_rt:
 		(nodos_rt[n] as NodoRed).actualizar(DT)
+	peatones.activo = Ajustes.peatones_activados
+	peatones.actualizar(DT, nodos_rt)
 	_aparecer()
+	_programar_ambulancia()
 	for v: VehiculoRed in vehiculos:
 		if not v.eliminar:
 			_mover(v)
+	if Ajustes.choques_activados:
+		_detectar_choques()
+	efectos.paso()
+	stats.muestrear_red(self)
 	var vivos: Array = []
 	for v: VehiculoRed in vehiculos:
 		if v.eliminar:
@@ -152,14 +185,14 @@ func ruta_aleatoria(origen: int) -> Array:
 
 
 func _aparecer() -> void:
-	var lam := caudal / 60.0 * DT
 	for e in _acum:
+		var lam := caudal * float(red.nodos[e].get("flujo", 100)) / 100.0 / 60.0 * DT
 		_acum[e] = minf(float(_acum[e]) + lam, 2.0)
 		if float(_acum[e]) >= 1.0 and _intentar_aparecer(e):
 			_acum[e] = float(_acum[e]) - 1.0
 
 
-func _intentar_aparecer(extremo: int) -> bool:
+func _intentar_aparecer(extremo: int, tipo: String = "") -> bool:
 	var ruta := ruta_aleatoria(extremo)
 	if ruta.size() < 2:
 		return false
@@ -181,7 +214,7 @@ func _intentar_aparecer(extremo: int) -> bool:
 	if utiles.is_empty():
 		utiles = lanes
 	utiles.shuffle()
-	var v := VehiculoRed.new()
+	var v := VehiculoRed.new(tipo)
 	for lane: Camino in utiles:
 		var libre := true
 		for w: VehiculoRed in lane.vehiculos:
@@ -196,6 +229,12 @@ func _intentar_aparecer(extremo: int) -> bool:
 		v.k = 1
 		v.v = minf(v.velocidad_deseada(), 8.0)
 		v.yaw = atan2(lane.tangente(0.0).y, lane.tangente(0.0).x)
+		if Ajustes.choques_activados and not v.prioridad:
+			var f := Ajustes.c_factor_lluvia if Ajustes.clima == "lluvia" else 1.0
+			if randf() < 0.012 * f:
+				v.imprudente = "semaforo"
+			elif randf() < 0.05 * f:
+				v.imprudente = "giro"
 		lane.vehiculos.append(v)
 		_rutas_por_vehiculo[v.id] = tramos
 		add_child(v)
@@ -234,12 +273,34 @@ func _buscar_lider(v: VehiculoRed) -> Dictionary:
 		var mejor: VehiculoRed = null
 		var mejor_d := 1.0e9
 		for w: VehiculoRed in c.vehiculos:
-			if w == v:
-				continue
+			if w == v or (v.prioridad and w.cede and not w.chocado and w.cede_lado != 0 and not c.es_conector and c.largo - w.s > 16.0
+					and absf(w.lat - v.lat) >= _separacion_necesaria(v, w)):
+				continue                          # la ambulancia pasa junto a quien se apartó
 			var dw := d_ini + w.s
 			if dw > 0.01 and dw < mejor_d:
 				mejor_d = dw
 				mejor = w
+		# un vehículo del carril de la izquierda que se aparta hacia la derecha invade este carril
+		if _i == 0 and not c.es_conector and c.indice > 0:
+			var vecinos: Array = geo.carriles_de(c.tramo, c.hacia_b)
+			for w: VehiculoRed in (vecinos[c.indice - 1] as Camino).vehiculos:
+				if w.cede and w.cede_lado == 1 and w.lat + (w.anch + v.anch) / 2.0 > RedGeometria.ANCHO_CARRIL - 0.2:
+					var dw2 := d_ini + w.s
+					if dw2 > 0.01 and dw2 < mejor_d:
+						mejor_d = dw2
+						mejor = w
+		# vehículos que ya tomaron otro conector del mismo carril de entrada y aún no se separaron
+		var hermanos: Array = geo.hermanos_de(c) if c.es_conector else geo.conectores_de_carril(c)
+		var base := d_ini + (0.0 if c.es_conector else c.largo)
+		for sc: Camino in hermanos:
+			if sc == c:
+				continue
+			for w: VehiculoRed in sc.vehiculos:
+				if w != v and w.s < 16.0:
+					var dh := base + w.s
+					if dh > 0.01 and dh < mejor_d:
+						mejor_d = dh
+						mejor = w
 		if mejor != null:
 			return {"gap": mejor_d - (v.largo + mejor.largo) / 2.0, "v": mejor.v}
 		d_ini += c.largo
@@ -265,12 +326,28 @@ func _idm(v: VehiculoRed, gap: float, vl: float, v0: float) -> float:
 # Movimiento
 # --------------------------------------------------
 func _mover(v: VehiculoRed) -> void:
+	if v.chocado:
+		_mover_chocado(v)
+		return
 	var c := v.camino
 	var v0 := v.velocidad_deseada()
+	# distracción: durante unos segundos no ve al vehículo de adelante
+	v.distraccion_reciente = maxf(0.0, v.distraccion_reciente - DT)
+	if v.distraido > 0.0:
+		v.distraido = maxf(0.0, v.distraido - DT)
+		if v.distraido == 0.0:
+			v.distraccion_reciente = 3.0
+	elif Ajustes.choques_activados and not v.prioridad and v.v > 3.0:
+		var p_d: float = Ajustes.c_prob_distr * escala_choques * (Ajustes.c_factor_lluvia if Ajustes.clima == "lluvia" else 1.0)
+		if randf() < p_d * DT:
+			v.distraido = randf_range(1.5, 3.5)
+	if v.cede:
+		v0 = minf(v0, 2.5)                      # se aparta y casi se detiene
 	var a := v.a_max * (1.0 - pow(v.v / maxf(v0, 0.5), 4.0))
-	var lider := _buscar_lider(v)
-	if not lider.is_empty():
-		a = minf(a, _idm(v, lider["gap"], lider["v"], v0))
+	if v.distraido <= 0.0:
+		var lider := _buscar_lider(v)
+		if not lider.is_empty():
+			a = minf(a, _idm(v, lider["gap"], lider["v"], v0))
 	var gap_linea := _obstaculo_linea(v)
 	if gap_linea >= 0.0:
 		a = minf(a, _idm(v, gap_linea, 0.0, v0))
@@ -291,10 +368,20 @@ func _mover(v: VehiculoRed) -> void:
 	v.edad += DT
 	if v.v < 0.5:
 		v.parado_s += DT
+		v.parado_total += DT
 		espera_total += DT
 	else:
 		v.parado_s = 0.0
-	v.lat = move_toward(v.lat, 0.0, 1.8 * DT)
+	# desplazamiento lateral: se aparta (a la derecha) o rebasa (a la izquierda) cuando hay una ambulancia
+	v.lat_obj = v.cede_lado * v.cede_mag if v.cede else 0.0
+	if v.prioridad:
+		if _apartado_adelante(v) != null:
+			v.lat_obj = -LAT_PASO
+	if v.prioridad and not v.camino.es_conector and v.camino.largo - v.s < 14.0 and not _junto_a_apartado(v):
+		v.lat_obj = 0.0                        # antes de entrar al cruce vuelve a su carril
+	var lat_antes := v.lat
+	v.lat = move_toward(v.lat, v.lat_obj, 1.8 * DT)
+	v.vlat = (v.lat - lat_antes) / DT
 	_actualizar_rumbo(v)
 	_senalizar(v)
 	_transiciones(v)
@@ -302,11 +389,32 @@ func _mover(v: VehiculoRed) -> void:
 		_cambio_de_carril(v)
 
 
+func _apartado_adelante(v: VehiculoRed) -> VehiculoRed:
+	## Vehículo apartado más cercano por delante de la ambulancia (o junto a ella), o null.
+	var mejor: VehiculoRed = null
+	for w: VehiculoRed in v.camino.vehiculos:
+		if w != v and w.cede and w.cede_lado != 0 and w.s > v.s - 9.0 and w.s - v.s < 60.0:
+			if mejor == null or w.s < mejor.s:
+				mejor = w
+	return mejor
+
+
+func _junto_a_apartado(v: VehiculoRed) -> bool:
+	for w: VehiculoRed in v.camino.vehiculos:
+		if w != v and w.cede and absf(w.s - v.s) < (w.largo + v.largo) / 2.0 + 4.0:
+			return true
+	return false
+
+
+func _separacion_necesaria(a: VehiculoRed, b: VehiculoRed) -> float:
+	return (a.anch + b.anch) / 2.0 + 0.45
+
+
 func _actualizar_rumbo(v: VehiculoRed) -> void:
 	var t := v.camino.tangente(v.s)
 	var objetivo := atan2(t.y, t.x)
-	if absf(v.lat) > 0.01:
-		objetivo += clampf(-v.lat * 0.18, -0.25, 0.25)
+	if absf(v.vlat) > 0.01:
+		objetivo += clampf(v.vlat * 0.04, -0.08, 0.08)
 	var dif := angle_difference(v.yaw, objetivo)
 	v.yaw += dif * minf(1.0, 12.0 * DT)
 
@@ -326,6 +434,10 @@ func _obstaculo_linea(v: VehiculoRed) -> float:
 	var dist_linea := lane.largo - v.s - v.largo / 2.0
 	var dist_dec := maxf(10.0, v.v * v.v / (2.0 * v.b_conf) + 4.0)
 	if dist_linea > dist_dec:
+		return -1.0
+	if v.imprudente == "semaforo" and rt.semaforizado() and rt.estado_brazo(v.plan.grupo) == "rojo" and v.v > 3.0 			and not peatones.cruzando_en(rt.id, v.plan.grupo) and not peatones.cruzando_en(rt.id, v.plan.brazo_sal):
+		rt.reservar(v.plan)                     # no frena: cruza en rojo
+		v.concedido = true
 		return -1.0
 	if dist_linea < 6.0 and v.v < 0.5:
 		v.espera_linea += DT
@@ -348,6 +460,7 @@ func _transiciones(v: VehiculoRed) -> void:
 		# fin del carril
 		if v.k >= v.nodos.size() - 1:
 			salidas += 1
+			stats.registrar_salida_red(v, v.nodos[v.nodos.size() - 1])
 			v.eliminar = true
 			return
 		if v.plan == null:
@@ -361,6 +474,10 @@ func _transiciones(v: VehiculoRed) -> void:
 		v.camino = v.plan
 		v.plan.vehiculos.append(v)
 		v.senal = ""
+		if v.plan.maniobra == "izquierda":
+			stats.registrar_giro("izquierda")
+		elif v.plan.maniobra == "derecha":
+			stats.registrar_giro("derecha")
 	else:
 		# fin del conector: entra al carril de salida
 		var rt2: NodoRed = nodos_rt[c.nodo_ini]
@@ -374,6 +491,8 @@ func _transiciones(v: VehiculoRed) -> void:
 		rt2.entro_en_salida(c)
 		v.liberar = c
 		v.plan = null
+		if not v.chocado:
+			v.imprudente = ""
 
 
 func _liberar_si_corresponde(v: VehiculoRed) -> void:
@@ -445,6 +564,161 @@ func _cambio_de_carril(v: VehiculoRed) -> void:
 	v.plan = null
 	v.senal = "der" if nuevo_i > lane.indice else "izq"
 	v.t_cambio = 1.6
+
+
+# --------------------------------------------------
+# Ambulancias
+# --------------------------------------------------
+func datos_salidas() -> Array:
+	## Para el gráfico de barras: vehículos que salieron por cada extremo del mapa.
+	var out: Array = []
+	var ids := stats.salidas_por_extremo.keys()
+	ids.sort()
+	for e in ids:
+		out.append(["E%d" % e, stats.salidas_por_extremo[e]])
+	return out
+
+
+func hay_ambulancia() -> bool:
+	for v: VehiculoRed in vehiculos:
+		if v.prioridad and not v.eliminar:
+			return true
+	return false
+
+
+func _programar_ambulancia() -> void:
+	if not Ajustes.ambulancias_activadas:
+		return
+	proxima_ambulancia -= DT
+	if proxima_ambulancia > 0.0:
+		return
+	if hay_ambulancia():
+		proxima_ambulancia = 5.0
+		return
+	var ext := red.extremos()
+	ext.shuffle()
+	for e in ext:
+		if _intentar_aparecer(e, "ambulancia"):
+			stats.ambulancias += 1
+			proxima_ambulancia = intervalo_ambulancia * randf_range(0.7, 1.3)
+			return
+	proxima_ambulancia = 3.0
+
+
+func _preparar_emergencias() -> void:
+	## Las ambulancias piden verde en la intersección que van a cruzar y los vehículos de su carril se apartan.
+	for n in nodos_rt:
+		(nodos_rt[n] as NodoRed).emergencia_brazo = -1
+	var hay := false
+	for v: VehiculoRed in vehiculos:
+		v.cede_antes = v.cede
+		v.cede = false
+		if v.prioridad and not v.eliminar and not v.chocado:
+			hay = true
+	if not hay:
+		return
+	for a: VehiculoRed in vehiculos:
+		if not a.prioridad or a.eliminar or a.chocado or a.camino == null:
+			continue
+		var c := a.camino
+		if not c.es_conector and a.k < a.nodos.size() - 1 and not a.concedido:
+			if c.largo - a.s < 70.0:
+				(nodos_rt[a.nodos[a.k]] as NodoRed).emergencia_brazo = c.grupo
+		var refs: Array = [[c, a.s]]
+		if c.es_conector and c.entrada != null:
+			refs.append([c.entrada, c.entrada.largo + a.s])     # los que quedaron junto a la línea de parada
+		for r in refs:
+			var carril: Camino = r[0]
+			var sa: float = r[1]
+			for w: VehiculoRed in carril.vehiculos:
+				if w != a and not w.prioridad and w.s > sa - 9.0 and w.s - sa < 70.0:
+					w.cede = true
+					if not (w.cede_antes and w.cede_lado != 0):      # una vez apartado, no se vuelve atrás
+						w.cede_lado = _lado_para_apartarse(w)
+						w.cede_mag = _cuanto_apartarse(w, a)
+
+
+const LAT_PASO := 1.15                 # cuánto se corre la ambulancia hacia la izquierda al rebasar
+
+
+func _lado_para_apartarse(w: VehiculoRed) -> int:
+	## Los vehículos se apartan siempre hacia la derecha (la ambulancia rebasa por la izquierda).
+	## +1 si pueden, 0 si no (están en un conector o hay otro vehículo en el carril de al lado).
+	var c := w.camino
+	if c.es_conector:
+		return 0
+	var lanes: Array = geo.carriles_de(c.tramo, c.hacia_b)
+	if c.indice + 1 >= lanes.size():
+		return 1                                  # carril de la derecha del todo: hacia la vereda
+	return 0 if _vecino_ocupado(w, lanes, c.indice + 1) else 1
+
+
+func _cuanto_apartarse(w: VehiculoRed, amb: VehiculoRed) -> float:
+	if w.cede_lado == 0:
+		return 0.0
+	var c := w.camino
+	var lanes: Array = geo.carriles_de(c.tramo, c.hacia_b)
+	var tope := 1.9 if c.indice + 1 >= lanes.size() else 1.6
+	return clampf(_separacion_necesaria(amb, w) - LAT_PASO + 0.05, 0.9, tope)
+
+
+func _vecino_ocupado(w: VehiculoRed, lanes: Array, i: int) -> bool:
+	if i < 0 or i >= lanes.size():
+		return false
+	for x: VehiculoRed in (lanes[i] as Camino).vehiculos:
+		var rel := x.s - w.s                        # > 0: x va por delante de w
+		if rel < (w.largo + x.largo) / 2.0 + 4.0 and rel > -(15.0 + x.v * 1.5 + (w.largo + x.largo) / 2.0):
+			return true                             # también cuenta el que viene por detrás y alcanzaría a w
+	return false
+
+
+# --------------------------------------------------
+# Choques
+# --------------------------------------------------
+func _detectar_choques() -> void:
+	for par in ChoquesRed.detectar(vehiculos):
+		var a: VehiculoRed = par[0]
+		var b: VehiculoRed = par[1]
+		var causa: String = par[2]
+		var nuevo := not a.chocado or not b.chocado
+		for x: VehiculoRed in [a, b]:
+			if not x.chocado:
+				x.chocado = true
+				x.t_choque = 14.0
+				x.v *= 0.4
+				x.senal = ""
+				x.distraido = 0.0
+				x.causa_choque = causa
+		if nuevo:
+			cola_choques.append("t=%.1f %s #%d (%s s=%.1f v=%.1f lat=%.2f cede=%s) x %s #%d (%s s=%.1f v=%.1f lat=%.2f cede=%s) causa=%s" % [
+					tiempo, a.tipo, a.id, _nombre_camino(a.camino), a.s, a.v, a.lat, a.cede,
+					b.tipo, b.id, _nombre_camino(b.camino), b.s, b.v, b.lat, b.cede, causa])
+			stats.registrar_choque(causa)
+			hay_choques = true
+			aviso.emit("Choque (%s)" % causa)
+
+
+func _nombre_camino(c: Camino) -> String:
+	return c.etiqueta if c.es_conector else "carril t%d i%d" % [c.tramo, c.indice]
+
+
+func _mover_chocado(v: VehiculoRed) -> void:
+	v.t_choque -= DT
+	v.v = maxf(0.0, v.v - 6.0 * DT)
+	v.acel = -6.0
+	var ds := v.v * DT
+	v.s += ds
+	v.edad += DT
+	if v.s >= v.camino.largo - 0.2 and not v.camino.es_conector:
+		v.s = v.camino.largo - 0.2          # no sigue de largo: queda en el borde del carril
+	elif v.s >= v.camino.largo:
+		v.s = v.camino.largo - 0.05
+	v.vlat = 0.0
+	v.lat = move_toward(v.lat, 0.0, 1.8 * DT)
+	if int(v.t_choque * 60.0) % 7 == 0:
+		efectos.soltar_humo(v.posicion_plano() * Ajustes.PX_POR_METRO)
+	if v.t_choque <= 0.0:
+		v.eliminar = true
 
 
 # --------------------------------------------------

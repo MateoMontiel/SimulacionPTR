@@ -1,100 +1,100 @@
 {
   "pantalla": {
-    "ancho": 1400,
-    "alto": 800,
-    "fps": 60
+	"ancho": 1400,
+	"alto": 800,
+	"fps": 60
   },
   "simulacion": {
-    "clima": "seco",
-    "tipo_avenida": "estrecha",
-    "vehiculos_objetivo": 10,
-    "velocidad_multiplicador": 1.0,
-    "duracion_semaforo_s": 6.0,
-    "escala_px_por_metro": 15.0
+	"clima": "seco",
+	"tipo_avenida": "estrecha",
+	"vehiculos_objetivo": 10,
+	"velocidad_multiplicador": 1.0,
+	"duracion_semaforo_s": 6.0,
+	"escala_px_por_metro": 15.0
   },
   "interseccion": {
-    "carriles_h": 2,
-    "carriles_v": 2,
-    "brazos": {"O": true, "E": true, "N": true, "S": true},
-    "flujo": {"O": 100, "E": 100, "N": 100, "S": 100},
-    "verde_h_s": 6.0,
-    "verde_v_s": 6.0
+	"carriles_h": 2,
+	"carriles_v": 2,
+	"brazos": {"O": true, "E": true, "N": true, "S": true},
+	"flujo": {"O": 100, "E": 100, "N": 100, "S": 100},
+	"verde_h_s": 6.0,
+	"verde_v_s": 6.0
   },
   "idm": {
-    "s0": 35.0,
-    "T_frames": 20.0,
-    "frenada_max_seco": 1.6,
-    "frenada_max_lluvia": 1.0,
-    "factor_velocidad_lluvia": 0.75,
-    "factor_T_lluvia": 1.25
+	"s0": 35.0,
+	"T_frames": 20.0,
+	"frenada_max_seco": 1.6,
+	"frenada_max_lluvia": 1.0,
+	"factor_velocidad_lluvia": 0.75,
+	"factor_T_lluvia": 1.25
   },
   "giros": {
-    "activado": true,
-    "prob_derecha": 0.15,
-    "prob_izquierda": 0.07,
-    "velocidad_giro": 2.4,
-    "gap_critico_frames": 60
+	"activado": true,
+	"prob_derecha": 0.15,
+	"prob_izquierda": 0.07,
+	"velocidad_giro": 2.4,
+	"gap_critico_frames": 60
   },
   "peatones": {
-    "activado": true,
-    "por_minuto": 14,
-    "max_simultaneos": 14,
-    "velocidad_px_frame": 1.1
+	"activado": true,
+	"por_minuto": 14,
+	"max_simultaneos": 14,
+	"velocidad_px_frame": 1.1
   },
   "ambulancias": {
-    "activado": true,
-    "intervalo_s": 25,
-    "radio_sirena_px": 320,
-    "velocidad_cruce_rojo": 3.0
+	"activado": true,
+	"intervalo_s": 25,
+	"radio_sirena_px": 320,
+	"velocidad_cruce_rojo": 3.0
   },
   "choques": {
-    "activado": true,
-    "prob_distraccion_por_s": 0.0015,
-    "factor_lluvia": 2.0,
-    "prob_pasar_rojo": 0.004,
-    "duracion_s": 8
+	"activado": true,
+	"prob_distraccion_por_s": 0.0015,
+	"factor_lluvia": 2.0,
+	"prob_pasar_rojo": 0.004,
+	"duracion_s": 8
   },
   "reportes": {
-    "auto_exportar": true,
-    "carpeta": "reportes",
-    "formato": "ambos",
-    "intervalo_muestreo_s": 1.0,
-    "duracion_minima_s": 10
+	"auto_exportar": true,
+	"carpeta": "reportes",
+	"formato": "ambos",
+	"intervalo_muestreo_s": 1.0,
+	"duracion_minima_s": 10
   },
   "tipos_vehiculo": {
-    "auto": {
-      "color": [20, 130, 240],
-      "ancho": 52,
-      "alto": 28,
-      "velocidad": [3.5, 5.0],
-      "acel": 0.16,
-      "decel": 0.24
-    },
-    "camion": {
-      "color": [220, 110, 15],
-      "ancho": 92,
-      "alto": 36,
-      "velocidad": [2.2, 3.2],
-      "acel": 0.08,
-      "decel": 0.18
-    },
-    "colectivo": {
-      "color": [210, 190, 10],
-      "ancho": 110,
-      "alto": 38,
-      "velocidad": [2.5, 3.2],
-      "acel": 0.09,
-      "decel": 0.20
-    },
-    "ambulancia": {
-      "color": [245, 245, 245],
-      "ancho": 64,
-      "alto": 30,
-      "velocidad": [5.2, 5.6],
-      "acel": 0.22,
-      "decel": 0.30,
-      "aparece_solo": false,
-      "prioridad": true
-    }
+	"auto": {
+	  "color": [20, 130, 240],
+	  "ancho": 52,
+	  "alto": 28,
+	  "velocidad": [3.5, 5.0],
+	  "acel": 0.16,
+	  "decel": 0.24
+	},
+	"camion": {
+	  "color": [220, 110, 15],
+	  "ancho": 92,
+	  "alto": 36,
+	  "velocidad": [2.2, 3.2],
+	  "acel": 0.08,
+	  "decel": 0.18
+	},
+	"colectivo": {
+	  "color": [210, 190, 10],
+	  "ancho": 110,
+	  "alto": 38,
+	  "velocidad": [2.5, 3.2],
+	  "acel": 0.09,
+	  "decel": 0.20
+	},
+	"ambulancia": {
+	  "color": [245, 245, 245],
+	  "ancho": 64,
+	  "alto": 30,
+	  "velocidad": [5.2, 5.6],
+	  "acel": 0.22,
+	  "decel": 0.30,
+	  "aparece_solo": false,
+	  "prioridad": true
+	}
   }
 }

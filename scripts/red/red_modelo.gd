@@ -113,7 +113,7 @@ func _cambio() -> void:
 func agregar_nodo(p: Vector2) -> int:
 	var id := _sig_nodo
 	_sig_nodo += 1
-	nodos[id] = {"pos": p, "verde": 7.0}
+	nodos[id] = {"pos": p, "verde": 7.0, "flujo": 100, "fases": "pares"}
 	_cambio()
 	return id
 
@@ -317,7 +317,8 @@ func problemas() -> Array:
 func a_dict() -> Dictionary:
 	var ns: Array = []
 	for n in nodos:
-		ns.append({"id": n, "x": snappedf(pos(n).x, 0.01), "z": snappedf(pos(n).y, 0.01), "verde": nodos[n]["verde"]})
+		ns.append({"id": n, "x": snappedf(pos(n).x, 0.01), "z": snappedf(pos(n).y, 0.01), "verde": nodos[n]["verde"],
+				"flujo": nodos[n].get("flujo", 100), "fases": nodos[n].get("fases", "pares")})
 	var ts: Array = []
 	for t in tramos:
 		var d: Dictionary = tramos[t]
@@ -337,7 +338,9 @@ func desde_dict(datos: Dictionary) -> bool:
 		if typeof(n) != TYPE_DICTIONARY or not (n.has("id") and n.has("x") and n.has("z")):
 			return false
 		var id := int(n["id"])
-		nn[id] = {"pos": Vector2(float(n["x"]), float(n["z"])), "verde": clampf(float(n.get("verde", 7.0)), 2.0, 30.0)}
+		nn[id] = {"pos": Vector2(float(n["x"]), float(n["z"])), "verde": clampf(float(n.get("verde", 7.0)), 2.0, 30.0),
+				"flujo": clampi(int(n.get("flujo", 100)), 0, 300),
+				"fases": "uno" if str(n.get("fases", "pares")) == "uno" else "pares"}
 		max_n = maxi(max_n, id)
 	for t in datos["tramos"]:
 		if typeof(t) != TYPE_DICTIONARY or not (t.has("id") and t.has("a") and t.has("b")):

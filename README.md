@@ -74,8 +74,9 @@ se arma con nodos intermedios.
 |---|---|
 | **Calle** `C` | Clic para empezar y un clic por cada punto siguiente; clic derecho o `Esc` termina. Al cruzar otra calle (o hacer clic sobre una) se crea sola una intersección. |
 | **Mover** `M` | Arrastrar un nodo. |
-| **Elegir** `S` | Clic en un tramo (carriles de 1 a 4 por sentido, límite de velocidad) o en un nodo (verde del semáforo). |
+| **Elegir** `S` | Clic en un tramo (carriles de 1 a 4 por sentido, límite de velocidad) o en un nodo (verde del semáforo; en un extremo, el caudal de entrada en %; en una intersección, si las fases son "calles opuestas juntas" o "un brazo por vez"). |
 | **Borrar** `B` | Clic en un tramo o en un nodo. |
+| **Curva** `U` | Tres clics: inicio, punto de control y fin. Se genera una curva suave partida en tramos de ~30 m (nodos de curva), que después se editan como cualquier calle. |
 
 `Ctrl+Z` deshace, `G` activa o desactiva la grilla de 5 m, `Supr` borra lo elegido, `H` oculta el panel.
 Colores de los nodos: azul = extremo (por ahí entran y salen vehículos), naranja = intersección con semáforo,
@@ -85,14 +86,29 @@ desconectada) aparecen abajo. Hay ejemplos (cruz, T, cuadrícula 3×2, curva), y
 
 **SIMULAR** (o `Enter`) construye los carriles y conectores de cada intersección, arma los semáforos
 (fases por pares de brazos opuestos, amarillo y todo-rojo) y suelta vehículos desde cada extremo
-(`veh/min por entrada`) que eligen un destino al azar y recorren la ruta más corta. Conducen con IDM,
-respetan semáforos, ceden en los giros a la izquierda, no bloquean la intersección y cambian de carril
-para tomar la salida que quieren. En esta etapa **no hay** peatones, ambulancias, choques ni reportes: se
-irán portando.
+(`veh/min por entrada`, multiplicado por el caudal en % de cada extremo) que eligen un destino al azar y
+recorren la ruta más corta. Conducen con IDM, respetan semáforos, ceden en los giros a la izquierda, no
+bloquean la intersección y cambian de carril para tomar la salida que quieren.
+
+En la simulación de la red también están:
+
+- **Peatones**: cada intersección con semáforo tiene una senda por brazo. Esperan en la vereda hasta que su
+  calle tiene rojo, queda tiempo suficiente y no hay vehículos pasando por la senda; los vehículos que giran
+  hacia esa calle esperan a que termine de cruzar. Se ajusta la cantidad por senda y por minuto.
+- **Ambulancias**: aparecen cada ~45 s con sirena. Piden verde en la intersección que van a cruzar (con un
+  tope de tiempo para no dejar sin verde a las demás calles), los vehículos de su carril se apartan hacia la
+  derecha y ella rebasa por la izquierda.
+- **Choques**: dos vehículos chocan si sus cajas se superponen. Las causas son un conductor distraído (más
+  probable con lluvia), cruzar en rojo y girar a la izquierda sin esperar el hueco. Los chocados quedan
+  detenidos con balizas y humo hasta que llega la grúa (~14 s). Cada causa se cuenta aparte.
+- **Estadísticas y reportes**: gráficos (`G`, con `<` `>` para cambiar) y exportación a CSV / JSON (`E`) en
+  la carpeta `reportes/` con el prefijo `red_`; el resumen incluye choques por causa y salidas por extremo.
+  Se pueden prender y apagar peatones, ambulancias y choques (`P` para los peatones).
 
 Los modelos nuevos están en `scripts/red/`: `red_modelo.gd` (datos y validaciones), `red_geometria.gd`
 (esquinas, carriles, conectores, fases), `red_sim.gd` (simulación en unidades SI), `mundo_red.gd` y
-`semaforos_red.gd` (3D), `red_editor.gd` y `red_ui.gd` (edición e interfaz), `red_main.gd` (escena).
+`semaforos_red.gd` (3D), `peaton_red.gd` y `gestor_peatones_red.gd`, `choques_red.gd`, `estadisticas_red.gd`,
+`red_editor.gd` y `red_ui.gd` (edición e interfaz), `red_main.gd` (escena).
 
 ## Qué hay en el mundo 3D
 
@@ -148,6 +164,8 @@ godot --headless --path . --script res://tests/test_ui.gd         # menú, boton
 godot --headless --path . --script res://tests/test_red.gd        # red: modelo, geometría, conectores, fases
 godot --headless --path . --script res://tests/test_red_editor.gd # editor con clics proyectados y simulación
 godot --headless --path . --script res://tests/test_red_sim.gd -- cruz 120 6   # ejemplo, segundos, veh/min
+godot --headless --path . --script res://tests/test_red_eventos.gd -- cruz 240 11   # peatones, ambulancias, choques (ejemplo, s, semilla)
+godot --headless --path . --script res://tests/medir_red.gd -- cuadricula 6   # costo de la simulación por cuadro
 godot --headless --path . --script res://tests/diag.gd -- estrecha seco 11 18000 24
 ```
 

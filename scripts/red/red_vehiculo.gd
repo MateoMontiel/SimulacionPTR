@@ -32,6 +32,7 @@ var lat: float = 0.0                 # desplazamiento lateral por cambio de carr
 var acel: float = 0.0
 var yaw: float = 0.0                 # rumbo suavizado (ángulo en el plano)
 var parado_s: float = 0.0            # tiempo seguido casi detenido
+var parado_total: float = 0.0        # tiempo total casi detenido
 
 # --- ruta ---
 var nodos: Array = []                # nodos de la ruta
@@ -45,6 +46,20 @@ var senal: String = ""
 var edad: float = 0.0
 var distancia_recorrida: float = 0.0
 
+# --- sucesos ---
+var chocado: bool = false
+var t_choque: float = 0.0            # segundos que faltan para que llegue la grúa
+var distraido: float = 0.0           # segundos que no mira al vehículo de adelante
+var imprudente: String = ""          # "", "semaforo" (cruza en rojo) o "giro" (gira sin esperar)
+var cede: bool = false               # se aparta para dejar pasar a una ambulancia
+var distraccion_reciente: float = 0.0   # s desde que dejó de estar distraído (para atribuir el choque)
+var cede_antes: bool = false
+var cede_mag: float = 1.05          # cuánto se corre (m)
+var cede_lado: int = 0              # +1 derecha, -1 izquierda
+var vlat: float = 0.0               # velocidad lateral (m/s)
+var lat_obj: float = 0.0             # desplazamiento lateral al que tiende
+var causa_choque: String = ""
+
 # --- visual ---
 var _cuerpo: MeshInstance3D = null
 var _m_faros: MeshInstance3D = null
@@ -57,6 +72,9 @@ var _ojos: Vector3 = Vector3.ZERO
 var _freno_visible: int = -1
 var _int_estado: int = -1
 var _anillo_visible: int = -1
+var _balizas: Array[MeshInstance3D] = []
+var _onda: MeshInstance3D = null
+var _baliza_estado: int = -1
 
 
 func _init(nombre_tipo: String = "") -> void:
@@ -165,6 +183,24 @@ func _ready() -> void:
 	_ojos = m["ojos"]
 	_foco.position = m["faro_pos"]
 	_anillo.scale = Vector3(float(m["largo"]) * 0.75, 1.0, float(m["largo"]) * 0.75)
+	if m.has("balizas"):
+		for i in range(2):
+			var caja := BoxMesh.new()
+			caja.size = Vector3(0.32, 0.18, 0.5)
+			var b := _pieza(caja, Vehiculo._mat_baliza_roja if i == 0 else Vehiculo._mat_baliza_azul)
+			b.position = m["balizas"][i]
+			_balizas.append(b)
+		var toro2 := TorusMesh.new()
+		toro2.inner_radius = 0.985
+		toro2.outer_radius = 1.0
+		toro2.rings = 64
+		toro2.ring_segments = 4
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.25, 0.25, 0.4)
+		_onda = _pieza(toro2, mat)
+		_onda.position.y = 0.1
 	actualizar_luces()
 	sincronizar()
 
@@ -198,7 +234,9 @@ func sincronizar() -> void:
 		_freno_visible = f
 		_m_frenos.material_override = Vehiculo._mat_freno_on if f == 1 else Vehiculo._mat_freno_off
 	var est := 0
-	if senal == "izq" and parpadeo:
+	if chocado and parpadeo:
+		est = 3                                   # balizas de emergencia
+	elif senal == "izq" and parpadeo:
 		est = 1
 	elif senal == "der" and parpadeo:
 		est = 2
@@ -206,8 +244,26 @@ func sincronizar() -> void:
 		est = 0
 	if est != _int_estado:
 		_int_estado = est
-		_m_int_izq.visible = est == 1
-		_m_int_der.visible = est == 2
+		_m_int_izq.visible = est == 1 or est == 3
+		_m_int_der.visible = est == 2 or est == 3
+	if prioridad and not chocado and not _balizas.is_empty():
+		var alterna := (ahora / 140) % 2 == 0
+		var be := 1 if alterna else 2
+		if be != _baliza_estado:
+			_baliza_estado = be
+			_balizas[0].visible = alterna
+			_balizas[1].visible = not alterna
+		var fase := float(ahora % 1400) / 1400.0
+		var radio := 0.8 + 22.0 * fase
+		_onda.scale = Vector3(radio, 0.04, radio)
+		(_onda.material_override as StandardMaterial3D).albedo_color.a = 0.45 * (1.0 - fase)
+		_onda.visible = true
+	elif _onda != null:
+		_onda.visible = false
+		if _baliza_estado != 0:
+			_baliza_estado = 0
+			for b in _balizas:
+				b.visible = false
 	var sel := 1 if seleccionado else 0
 	if sel != _anillo_visible:
 		_anillo_visible = sel

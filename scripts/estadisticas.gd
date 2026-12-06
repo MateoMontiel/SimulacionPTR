@@ -20,6 +20,7 @@ var espera_total_frames: int = 0
 var vehiculos_atendidos: int = 0        # vehículos que ya terminaron su recorrido
 var _salidas_previas: int = 0
 var inicio: String = ""
+var prefijo: String = "simulacion_"
 
 
 func _init() -> void:
@@ -71,6 +72,10 @@ static func metricas_actuales(vehiculos: Array) -> Dictionary:
 
 func tiempo_s() -> float:
 	return float(frames) / Ajustes.FPS
+
+
+func campos() -> Array[String]:
+	return CAMPOS_CSV
 
 
 func total_salidas() -> int:
@@ -220,7 +225,7 @@ func exportar(peatones_cruzaron: int = 0, carpeta: String = "") -> Array[String]
 	DirAccess.make_dir_recursive_absolute(carpeta)
 
 	var ahora := Time.get_datetime_string_from_system().replace("-", "").replace(":", "").replace("T", "_")
-	var base := carpeta.path_join("simulacion_" + ahora)
+	var base := carpeta.path_join(prefijo + ahora)
 	var sufijo := 1
 	var original := base
 	while FileAccess.file_exists(base + ".csv") or FileAccess.file_exists(base + ".json"):
@@ -233,10 +238,10 @@ func exportar(peatones_cruzaron: int = 0, carpeta: String = "") -> Array[String]
 		var f := FileAccess.open(ruta, FileAccess.WRITE)
 		if f != null:
 			f.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))      # BOM para que Excel lea UTF-8
-			f.store_line(",".join(CAMPOS_CSV))
+			f.store_line(",".join(campos()))
 			for fila in historial:
 				var celdas: PackedStringArray = []
-				for campo in CAMPOS_CSV:
+				for campo in campos():
 					celdas.append(str(fila[campo]))
 				f.store_line(",".join(celdas))
 			f.close()

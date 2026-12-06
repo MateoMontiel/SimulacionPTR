@@ -13,7 +13,10 @@ signal pedido(accion: String)
 const C_PANEL := Color(0.075, 0.095, 0.135, 0.88)
 const C_BORDE := Color(0.31, 0.35, 0.43)
 const C_TEXTO := Color(0.90, 0.94, 1.0)
-const C_SUAVE := Color(0.51, 0.56, 0.62)
+const C_SUAVE := Color(0.66, 0.72, 0.80)
+const C_BUENO := Color(0.45, 0.90, 0.55)
+const C_MEDIO := Color(1.0, 0.82, 0.35)
+const C_MALO := Color(1.0, 0.45, 0.42)
 
 const GRIS := [Color(0.235, 0.267, 0.314), Color(0.314, 0.353, 0.431)]
 const ROJO := [Color(0.588, 0.157, 0.157), Color(0.745, 0.235, 0.235)]
@@ -35,7 +38,9 @@ var modo: int = 0               # 0 completo, 1 sólo estadísticas, 2 oculto
 var mostrar_graficos: bool = true
 var _grafico_idx: int = 0
 
-var _p_stats: Panel
+var _p_stats: PanelContainer
+var _reloj: Label
+var _badge: Label
 var _p_sem: Panel
 var _p_ctrl: Panel
 var _p_graf: Panel
@@ -76,7 +81,7 @@ func _estilo(color: Color, borde: Color = C_BORDE, radio: int = 8, ancho_borde: 
 func _nuevo_panel(izq: float, sup: float, der: float, inf: float, ancla_h: float, ancla_v: float) -> Panel:
 	## Panel anclado a una esquina: los offsets son respecto de la esquina elegida.
 	var p := Panel.new()
-	p.add_theme_stylebox_override("panel", _estilo(C_PANEL))
+	p.add_theme_stylebox_override("panel", _estilo(C_PANEL, C_BORDE, 12))
 	p.anchor_left = ancla_h
 	p.anchor_right = ancla_h
 	p.anchor_top = ancla_v
@@ -97,7 +102,8 @@ func _etiqueta(padre: Control, texto: String, pos: Vector2, tam: int = 15, color
 	l.add_theme_font_size_override("font_size", tam)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	padre.add_child(l)
+	if padre != null:
+		padre.add_child(l)
 	return l
 
 
@@ -131,11 +137,40 @@ func _fijar_estilo(clave: String, activo: bool) -> void:
 
 
 func _crear_stats() -> void:
-	_p_stats = _nuevo_panel(10, 10, 320, 160, 0.0, 0.0)
-	var claves := ["clima", "vel", "veh", "cong", "peat", "evt"]
-	for i in range(claves.size()):
-		_lbl[claves[i]] = _etiqueta(_p_stats, "", Vector2(12, 7 + i * 23))
-	_lbl["cong_valor"] = _etiqueta(_p_stats, "", Vector2(100, 7 + 3 * 23))
+	## Tarjeta de estadísticas: reloj de la simulación, estado (velocidad o pausa) y una fila por dato.
+	_p_stats = PanelContainer.new()
+	var est := _estilo(C_PANEL, C_BORDE, 12)
+	est.set_content_margin_all(12)
+	_p_stats.add_theme_stylebox_override("panel", est)
+	_p_stats.position = Vector2(10, 10)
+	_p_stats.custom_minimum_size = Vector2(290, 0)
+	_p_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_p_stats)
+	var caja := VBoxContainer.new()
+	caja.add_theme_constant_override("separation", 3)
+	_p_stats.add_child(caja)
+	var cab := HBoxContainer.new()
+	_reloj = _etiqueta(null, "0:00", Vector2.ZERO, 26)
+	cab.add_child(_reloj)
+	_badge = _etiqueta(null, "", Vector2.ZERO, 15)
+	_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cab.add_child(_badge)
+	caja.add_child(cab)
+	caja.add_child(HSeparator.new())
+	for f in [["clima", "Clima"], ["vel", "Velocidad media"], ["veh", "Vehículos"], ["det", "Detenidos"],
+			["cong", "Congestión"], ["peat", "Peatones"], ["cho", "Choques"], ["amb", "Ambulancias"]]:
+		var fila := HBoxContainer.new()
+		fila.add_theme_constant_override("separation", 14)
+		var l := _etiqueta(null, f[1], Vector2.ZERO, 13, C_SUAVE)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fila.add_child(l)
+		var v := _etiqueta(null, "", Vector2.ZERO, 15)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_lbl[f[0]] = v
+		fila.add_child(v)
+		caja.add_child(fila)
 
 
 func _crear_semaforo() -> void:
@@ -146,7 +181,7 @@ func _crear_semaforo() -> void:
 func _crear_controles() -> void:
 	_p_ctrl = _nuevo_panel(10, -272, 410, -10, 0.0, 1.0)
 	_etiqueta(_p_ctrl, "CONTROLES", Vector2(12, 5), 13)
-	var t := _etiqueta(_p_ctrl, "Espacio: pausa · H: HUD · G: gráficos · N: noche · V: cámara", Vector2(112, 7), 11, C_SUAVE)
+	var t := _etiqueta(_p_ctrl, "Espacio: pausa · H: HUD · G: gráficos · N: noche · V: cámara", Vector2(100, 6), 12, C_SUAVE)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var x0 := 10.0
 	var h := Vector2(0, 30)
@@ -183,6 +218,19 @@ func _crear_controles() -> void:
 	# Fila 6: cámara 3D
 	_boton(_p_ctrl, "camara", "CÁMARA: ORBITAL", Vector2(x0, 220), Vector2(260, 30), "camara", AZUL)
 	_boton(_p_ctrl, "camara_sig", "VEHÍCULO ▶", Vector2(x0 + 270, 220), Vector2(110, 30), "camara_sig", GRIS)
+	var ayudas := {
+		"pausa": "Pausar o reanudar [Espacio]", "reiniciar": "Reinicia la simulación desde cero",
+		"semaforo": "Fuerza el cambio de fase del semáforo", "seco": "Clima seco", "lluvia": "Lluvia: menos velocidad y más distancia",
+		"estrecha": "Avenida estrecha (1 carril por sentido)", "ancha": "Avenida ancha (2 carriles por sentido)",
+		"caudal_dec": "Menos autos", "caudal_inc": "Más autos", "vel_dec": "Más lenta", "vel_inc": "Más rápida",
+		"dur_dec": "Verde más corto", "dur_inc": "Verde más largo", "giros": "Activa o desactiva los giros",
+		"peatones": "Activa o desactiva los peatones", "ambulancias": "Activa o desactiva las ambulancias",
+		"choques": "Activa o desactiva los choques", "graficos": "Mostrar u ocultar gráficos [G]",
+		"exportar": "Exporta el reporte a CSV y JSON [E]", "noche": "Modo noche [N]", "menu": "Volver al menú principal",
+		"camara": "Cambiar el modo de cámara [V]", "camara_sig": "Seguir el siguiente vehículo [Tab]",
+	}
+	for clave in ayudas:
+		(_botones[clave]["boton"] as Button).tooltip_text = ayudas[clave]
 
 
 func _crear_graficos() -> void:
@@ -317,21 +365,33 @@ func _process(delta: float) -> void:
 	var m := Estadisticas.metricas_actuales(sim.vehiculos)
 	var lluvia := Ajustes.clima == "lluvia"
 	var reduccion := roundi(100.0 * (1.0 - Ajustes.idm_f_vel_lluvia))
-	_lbl["clima"].text = "Clima: %s" % ("Lluvioso (vel. -%d%%)" % reduccion if lluvia else "Seco")
-	_lbl["vel"].text = "Velocidad prom.: %.1f km/h" % m["vel_prom_kmh"]
-	_lbl["veh"].text = "Vehículos: %d   Detenidos: %d" % [m["visibles"], m["detenidos"]]
-	_lbl["cong"].text = "Congestión: "
+	var seg := int(sim.stats.tiempo_s())
+	_reloj.text = "%d:%02d" % [seg / 60, seg % 60]
+	if Ajustes.pausado:
+		_badge.text = "PAUSA"
+		_badge.add_theme_color_override("font_color", C_MALO)
+	else:
+		_badge.text = "%.1f×" % Ajustes.velocidad_multiplicador
+		_badge.add_theme_color_override("font_color", Color(0.45, 0.68, 0.95))
+	_lbl["clima"].text = "Lluvioso (vel. -%d%%)" % reduccion if lluvia else "Seco"
+	var vm: float = m["vel_prom_kmh"]
+	_lbl["vel"].text = "%.1f km/h" % vm
+	_lbl["vel"].add_theme_color_override("font_color", C_BUENO if (m["visibles"] == 0 or vm >= 25.0) else (C_MEDIO if vm >= 12.0 else C_MALO))
+	_lbl["veh"].text = str(m["visibles"])
+	_lbl["det"].text = str(m["detenidos"])
 	var cong: String = m["congestion"]
-	_lbl["cong_valor"].text = cong
-	_lbl["cong_valor"].position.x = 12 + _lbl["cong"].get_minimum_size().x
-	var col := Color(0.16, 1.0, 0.39)
+	_lbl["cong"].text = cong
+	var col := C_BUENO
 	if cong == "Alta":
-		col = Color(1.0, 0.16, 0.16)
+		col = C_MALO
 	elif cong == "Moderada":
-		col = Color(1.0, 0.86, 0.08)
-	_lbl["cong_valor"].add_theme_color_override("font_color", col)
-	_lbl["peat"].text = "Peatones: %d cruzando, %d esperando" % [sim.peatones.cruzando(), sim.peatones.esperando()]
-	_lbl["evt"].text = "Choques: %d   Ambulancias: %d" % [sim.stats.choques, sim.stats.ambulancias]
+		col = C_MEDIO
+	_lbl["cong"].add_theme_color_override("font_color", col)
+	_lbl["det"].add_theme_color_override("font_color", col)
+	_lbl["peat"].text = "%d cruzan · %d esperan" % [sim.peatones.cruzando(), sim.peatones.esperando()]
+	_lbl["cho"].text = str(sim.stats.choques)
+	_lbl["cho"].add_theme_color_override("font_color", C_MALO if sim.stats.choques > 0 else C_TEXTO)
+	_lbl["amb"].text = str(sim.stats.ambulancias)
 
 	if modo == 0:
 		_valores["caudal"].text = "Autos %d" % Ajustes.target_vehiculos

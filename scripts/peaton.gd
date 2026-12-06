@@ -37,11 +37,13 @@ static func senal_peaton(nombre_cruce: String, semaforo: Semaforo) -> bool:
 	return semaforo.vertical == "rojo"
 
 
-func _init(nombre_cruce: String = "N", sentido: int = 1) -> void:
-	cruce = nombre_cruce
+func _init(nombre_cruce: String = "", sentido: int = 1) -> void:
 	_ropa = COLORES_ROPA[randi() % COLORES_ROPA.size()]
-	velocidad = Ajustes.p_vel * randf_range(0.85, 1.15)
 	_fase = randf() * TAU
+	if nombre_cruce == "":
+		return                      # lo arma una subclase (PeatonRed)
+	cruce = nombre_cruce
+	velocidad = Ajustes.p_vel * randf_range(0.85, 1.15)
 
 	var r := Entorno.rect_cruce(nombre_cruce)
 	var carril := randf_range(-11.0, 11.0)       # posición dentro del ancho de la senda

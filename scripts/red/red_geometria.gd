@@ -43,6 +43,7 @@ func construir(r: RedModelo) -> void:
 	todos_los_conectores.clear()
 	_conflictos.clear()
 	_por_entrada.clear()
+	_lista_por_entrada.clear()
 	for n in red.nodos:
 		_armar_brazos(n)
 	_ajustar_cortos()
@@ -323,6 +324,7 @@ func _crear_conectores(n: int) -> void:
 				cam.nodo_fin = n
 				cam.legal = carril_permite(n, i, k, clase)
 				cam.grupo = i
+				cam.brazo_sal = j
 				cam.etiqueta = "conector n%d %d.%d->%d.%d %s" % [n, i, k, j, lo, clase]
 				out.append(cam)
 				todos_los_conectores.append(cam)
@@ -400,6 +402,11 @@ func _crear_fases(n: int) -> void:
 		fases[n] = out
 		return
 	var usado := {}
+	if str(red.nodos[n].get("fases", "pares")) == "uno":
+		for i in range(lista.size()):                  # un brazo por vez: más lento pero sin conflictos
+			out.append([i])
+		fases[n] = out
+		return
 	for i in range(lista.size()):
 		if usado.has(i):
 			continue
@@ -419,6 +426,23 @@ func _crear_fases(n: int) -> void:
 		else:
 			out.append([i])
 	fases[n] = out
+
+
+var _lista_por_entrada: Dictionary = {}     # id de carril -> Array de conectores (cache de _por_entrada)
+
+
+func hermanos_de(c: Camino) -> Array:
+	## Conectores que salen del mismo carril de entrada que el conector `c` (se abren en abanico).
+	if c.entrada == null:
+		return []
+	return conectores_de_carril(c.entrada)
+
+
+func conectores_de_carril(carril: Camino) -> Array:
+	var id := carril.get_instance_id()
+	if not _lista_por_entrada.has(id):
+		_lista_por_entrada[id] = (_por_entrada.get(id, {}) as Dictionary).values()
+	return _lista_por_entrada[id]
 
 
 func brazo_de_conector(c: Camino) -> int:

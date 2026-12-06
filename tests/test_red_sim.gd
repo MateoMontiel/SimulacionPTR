@@ -17,6 +17,10 @@ func _initialize() -> void:
 	var segundos: float = float(args[1]) if args.size() > 1 else 120.0
 	var caudal: float = float(args[2]) if args.size() > 2 else 14.0
 	Ajustes.cargar()
+	# la prueba base mide sólo el tránsito: sin peatones, ambulancias ni choques (eso lo prueba test_red_eventos)
+	Ajustes.peatones_activados = false
+	Ajustes.ambulancias_activadas = false
+	Ajustes.choques_activados = false
 	for nombre in ejemplos:
 		_correr(nombre, segundos, caudal if nombre != "cuadricula" else minf(caudal, 3.0))
 	print("\n%s" % ("Todo bien" if _fallas == 0 else "%d fallas" % _fallas))

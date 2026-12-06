@@ -21,7 +21,13 @@ func _pantalla(m: Node3D, p: Vector2) -> Vector2:
 	return m.rig.camara.unproject_position(Vector3(p.x, 0.0, p.y))
 
 
+func _borrar_guardado() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://redes/red.json"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://redes"))
+
+
 func _correr() -> void:
+	_borrar_guardado()                       # que no influya una red guardada de antes
 	var escena: Node3D = load("res://red.tscn").instantiate()
 	root.add_child(escena)
 	for i in range(4):
@@ -109,6 +115,44 @@ func _correr() -> void:
 	ed.clic(_pantalla(escena, Vector2(0, -40)))
 	ok(red.tramos.size() == tr_antes - 1, "se borra un tramo")
 
+	print("-- herramienta curva")
+	escena._cargar_ejemplo("vacio")
+	ed.cambiar_herramienta(EditorRed.Herramienta.CURVA)
+	ed.clic(_pantalla(escena, Vector2(-100, 40)))
+	ed.clic(_pantalla(escena, Vector2(0, -60)))
+	ed.clic(_pantalla(escena, Vector2(100, 40)))
+	ok(red.tramos.size() >= 3, "la curva genera varios tramos (%d)" % red.tramos.size())
+	ok(red.extremos().size() == 2, "la curva tiene dos extremos (%d)" % red.extremos().size())
+	ok(red.problemas().is_empty(), "la curva es una red válida: %s" % str(red.problemas()))
+	var menor := 1e9
+	for t in red.tramos:
+		menor = minf(menor, red.largo_tramo(t))
+	ok(menor >= RedModelo.LARGO_MIN - 0.01, "ningún tramo de la curva es demasiado corto (%.1f)" % menor)
+	ed.deshacer()
+	ok(red.vacia(), "deshacer borra la curva completa")
+	var n_pts: Array = EditorRed.puntos_curva(Vector2(-100, 0), Vector2(0, 0), Vector2(100, 0))
+	ok(n_pts.size() >= 3, "puntos de una curva recta")
+	ok(EditorRed.puntos_curva(Vector2(0, 0), Vector2(5, 0), Vector2(10, 0)).is_empty(), "una curva muy corta se rechaza")
+
+	print("-- caudal por extremo y fases")
+	escena._cargar_ejemplo("cruz")
+	var ex: int = red.extremos()[0]
+	ed.sel_tipo = "nodo"
+	ed.sel_id = ex
+	ed.cambiar_flujo(50)
+	ok(int(red.nodos[ex]["flujo"]) == 150, "caudal del extremo 150 %")
+	ed.sel_id = red.nodo_cercano(Vector2(0, 0), 1.0)
+	ed.alternar_fases()
+	ok(red.nodos[ed.sel_id]["fases"] == "uno", "fases un brazo por vez")
+	var geo2 := RedGeometria.new()
+	geo2.construir(red)
+	ok((geo2.fases[ed.sel_id] as Array).size() == 4, "4 fases en lugar de 2")
+	var rd: Dictionary = red.a_dict()
+	var red2 := RedModelo.new()
+	ok(red2.desde_dict(rd) and int(red2.nodos[ex]["flujo"]) == 150 and red2.nodos[ed.sel_id]["fases"] == "uno", "se guardan caudal y fases")
+	ed.alternar_fases()
+	escena._cargar_ejemplo("cruz")
+
 	print("-- simular")
 	escena._cargar_ejemplo("cruz")
 	escena._entrar_sim()
@@ -131,5 +175,6 @@ func _correr() -> void:
 	ok(red.tramos.size() == n_t, "misma cantidad de tramos tras cargar")
 	escena._cargar_ejemplo("cruz")
 
+	_borrar_guardado()
 	print("\n%d comprobaciones, %d fallos" % [comprobaciones, fallos])
 	quit(1 if fallos > 0 else 0)

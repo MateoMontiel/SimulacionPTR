@@ -76,14 +76,13 @@ func _ready() -> void:
 	caja.add_child(_espacio(26))
 
 	for linea in [
-		"[Esc] Volver al menú   |   Modelo IDM   |   Giros, peatones, ambulancias y choques   |   Día, noche y lluvia",
-		"Espacio: pausa   H: ocultar HUD   G: gráficos   E: exportar reporte   C: provocar choque   A: ambulancia   N: noche",
-		"Rueda: zoom   |   Botón derecho: girar   |   Botón central: mover   |   Clic en un vehículo: seguirlo   |   V: cámara   |   Tab: siguiente vehículo   |   F: centrar",
+		"Espacio: pausa   |   H: ocultar HUD   |   V: cámara   |   Esc: volver al menú",
+		"Rueda: zoom   |   Botón derecho: girar   |   Clic en un vehículo: seguirlo",
 	]:
 		var l := Label.new()
 		l.text = linea
 		l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(0.43, 0.47, 0.53))
+		l.add_theme_color_override("font_color", Color(0.56, 0.61, 0.68))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		caja.add_child(l)
 	_editor = EditorInterseccion.new()

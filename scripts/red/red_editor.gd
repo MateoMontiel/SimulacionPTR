@@ -3,6 +3,7 @@ extends Node3D
 ## Editor de la red de calles. Se dibuja sobre el plano de la ciudad con el mouse:
 ##   CALLE        clic para empezar y clic para cada punto siguiente (la calle se parte sola donde cruza otras);
 ##                clic derecho o Esc para terminar. Un clic sobre una calle existente crea una intersección ahí.
+##   CURVA        tres clics: inicio, punto de control y fin; se dibuja una curva suave hecha de tramos cortos
 ##   MOVER        arrastrar un nodo
 ##   SELECCIONAR  clic en un nodo o tramo para ver y cambiar sus propiedades
 ##   BORRAR       clic en un nodo (borra sus calles) o en un tramo
@@ -12,7 +13,7 @@ signal cambio                           # la red cambió (hay que reconstruir la
 signal estado(texto: String, error: bool)
 signal seleccion_cambio
 
-enum Herramienta { CALLE, MOVER, SELECCIONAR, BORRAR }
+enum Herramienta { CALLE, MOVER, SELECCIONAR, BORRAR, CURVA }
 
 const PASO_GRILLA := 5.0
 const MAX_HISTORIAL := 60
@@ -104,6 +105,7 @@ func _cambio() -> void:
 func cambiar_herramienta(h: int) -> void:
 	if _inicio != -1:
 		_terminar_cadena(false)
+	_curva_n = 0
 	herramienta = h
 	_sucio = true
 
@@ -180,6 +182,9 @@ func mover_mouse(pos_pantalla: Vector2) -> void:
 
 
 var _hover_pt: Dictionary = {}
+var _curva_n: int = 0                   # clics dados con la herramienta CURVA (0, 1 o 2)
+var _c_ini: Dictionary = {}
+var _c_ctrl: Vector2 = Vector2.ZERO
 
 
 func clic(pos_pantalla: Vector2) -> void:
@@ -192,6 +197,8 @@ func clic(pos_pantalla: Vector2) -> void:
 	match herramienta:
 		Herramienta.CALLE:
 			_clic_calle(p)
+		Herramienta.CURVA:
+			_clic_curva(p)
 		Herramienta.MOVER:
 			var n := red.nodo_cercano(p, RedModelo.RADIO_NODO)
 			if n != -1:
@@ -234,6 +241,10 @@ func soltar() -> void:
 func clic_derecho() -> void:
 	if _inicio != -1:
 		_terminar_cadena(false)
+	if _curva_n > 0:
+		_curva_n = 0
+		_sucio = true
+		estado.emit("", false)
 
 
 func _limpiar_seleccion() -> void:
@@ -271,6 +282,87 @@ func _clic_calle(p: Vector2) -> void:
 	_cambio()
 
 
+static func puntos_curva(p0: Vector2, p1: Vector2, p2: Vector2) -> Array:
+	## Bézier cuadrática p0-p1-p2 partida en tramos de ~30 m (nunca menos que el largo mínimo).
+	var largo := 0.0
+	var prev := p0
+	for i in range(1, 21):
+		var t := i / 20.0
+		var q := p0.lerp(p1, t).lerp(p1.lerp(p2, t), t)
+		largo += prev.distance_to(q)
+		prev = q
+	var n := int(floor(largo / 30.0))
+	while n >= 2:
+		var ok := true
+		var a := p0
+		for i in range(1, n + 1):
+			var t2 := float(i) / n
+			var b := p0.lerp(p1, t2).lerp(p1.lerp(p2, t2), t2)
+			if a.distance_to(b) < RedModelo.LARGO_MIN:
+				ok = false
+				break
+			a = b
+		if ok:
+			break
+		n -= 1
+	if n < 2:
+		return []
+	var out: Array = []
+	for i in range(n + 1):
+		var t3 := float(i) / n
+		out.append(p0.lerp(p1, t3).lerp(p1.lerp(p2, t3), t3))
+	return out
+
+
+func _clic_curva(p: Vector2) -> void:
+	if _curva_n == 0:
+		_c_ini = _punto_de_calle(p)
+		_curva_n = 1
+		estado.emit("Ahora el punto de control (hacia dónde se curva la calle).", false)
+	elif _curva_n == 1:
+		_c_ctrl = _ajustar(p)
+		_curva_n = 2
+		estado.emit("Por último, el punto final de la curva.", false)
+	else:
+		var fin := _punto_de_calle(p)
+		var pts := puntos_curva(_c_ini["pos"], _c_ctrl, fin["pos"])
+		if pts.is_empty():
+			estado.emit("La curva es demasiado corta o demasiado cerrada.", true)
+			return
+		_crear_curva(pts, _c_ini, fin)
+	_sucio = true
+
+
+func _crear_curva(pts: Array, ini: Dictionary, fin: Dictionary) -> void:
+	var antes := red.a_dict()
+	var prev := _materializar(ini)
+	for i in range(1, pts.size()):
+		var es_ultimo := i == pts.size() - 1
+		var motivo := red.validar_segmento(red.pos(prev), prev, pts[i], fin["nodo"] if es_ultimo else -1)
+		if motivo != "":
+			red.desde_dict(antes)
+			estado.emit("No se puede dibujar la curva: " + motivo, true)
+			_cambio()
+			return
+		var sig: int
+		if es_ultimo:
+			var f := fin.duplicate()
+			f["pos"] = pts[i]
+			sig = _materializar(f)
+		else:
+			sig = red.agregar_nodo(pts[i])
+		if red.conectar_con_cruces(prev, sig, carriles_nuevo, limite_nuevo).is_empty():
+			red.desde_dict(antes)
+			estado.emit("No se puede dibujar la curva: ángulo demasiado cerrado con otra calle.", true)
+			_cambio()
+			return
+		prev = sig
+	_guardar_historial(antes)
+	_curva_n = 0
+	estado.emit("Curva creada.", false)
+	_cambio()
+
+
 func _terminar_cadena(cancelar_todo: bool) -> void:
 	if _inicio != -1 and not _cadena_con_tramos and not _cadena_snap.is_empty():
 		red.desde_dict(_cadena_snap)             # no se llegó a dibujar nada: se deshace el nodo inicial
@@ -293,6 +385,9 @@ func tecla(codigo: Key, ctrl: bool) -> bool:
 			if _inicio != -1:
 				_terminar_cadena(false)
 				return true
+			if _curva_n > 0:
+				clic_derecho()
+				return true
 			if sel_tipo != "":
 				_limpiar_seleccion()
 				return true
@@ -311,6 +406,9 @@ func tecla(codigo: Key, ctrl: bool) -> bool:
 			return true
 		KEY_B:
 			cambiar_herramienta(Herramienta.BORRAR)
+			return true
+		KEY_U:
+			cambiar_herramienta(Herramienta.CURVA)
 			return true
 	return false
 
@@ -362,6 +460,22 @@ func cambiar_carriles_nuevos(delta: int) -> void:
 func cambiar_limite_nuevo(delta: float) -> void:
 	limite_nuevo = clampf(limite_nuevo + delta, 10.0, 120.0)
 	seleccion_cambio.emit()
+
+
+func cambiar_flujo(delta: int) -> void:
+	if sel_tipo == "nodo" and red.nodos.has(sel_id):
+		_guardar_historial()
+		red.nodos[sel_id]["flujo"] = clampi(int(red.nodos[sel_id].get("flujo", 100)) + delta, 0, 300)
+		_cambio()
+		seleccion_cambio.emit()
+
+
+func alternar_fases() -> void:
+	if sel_tipo == "nodo" and red.nodos.has(sel_id):
+		_guardar_historial()
+		red.nodos[sel_id]["fases"] = "pares" if str(red.nodos[sel_id].get("fases", "pares")) == "uno" else "uno"
+		_cambio()
+		seleccion_cambio.emit()
 
 
 func cambiar_verde(delta: float) -> void:
@@ -477,4 +591,24 @@ func _dibujar() -> void:
 			_tri(a - nrm, b + nrm, a + nrm, y - 0.02, Color(colp.r, colp.g, colp.b, 0.25))
 		_linea(a, b, 0.7, y + 0.01, colp)
 		_disco(b, 2.2, y + 0.02, colp)
+	# vista previa de la curva
+	if herramienta == Herramienta.CURVA and _curva_n >= 1:
+		var a2: Vector2 = _c_ini["pos"]
+		if _curva_n == 1:
+			_linea(a2, _hover_punto, 0.5, y + 0.01, Color(1, 1, 1, 0.5))
+		else:
+			var f2: Vector2 = _punto_de_calle(_hover_punto)["pos"]
+			var pts2 := puntos_curva(a2, _c_ctrl, f2)
+			var colc := Color(0.3, 1.0, 0.5, 0.85) if not pts2.is_empty() else Color(1.0, 0.3, 0.3, 0.85)
+			_linea(a2, _c_ctrl, 0.3, y, Color(1, 1, 1, 0.35))
+			_linea(_c_ctrl, f2, 0.3, y, Color(1, 1, 1, 0.35))
+			_disco(_c_ctrl, 1.6, y + 0.02, Color(1.0, 0.85, 0.2, 0.9))
+			if pts2.is_empty():
+				_linea(a2, f2, 0.7, y + 0.01, colc)
+			else:
+				for i in range(pts2.size() - 1):
+					_linea(pts2[i], pts2[i + 1], 0.8, y + 0.01, colc)
+				for q in pts2:
+					_disco(q, 1.5, y + 0.02, colc)
+		_disco(a2, 2.2, y + 0.02, Color(0.3, 1.0, 0.5, 0.9))
 	_im.surface_end()

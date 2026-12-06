@@ -20,7 +20,8 @@ var entrada: Camino = null                  # conector: carril del que sale
 var salida: Camino = null                   # conector: carril al que llega
 var maniobra: String = "recto"              # conector: "recto", "izquierda" o "derecha"
 var legal: bool = true                      # conector: respeta las flechas del carril
-var grupo: int = -1                         # carril: brazo (para el semáforo)
+var grupo: int = -1                         # carril: brazo (para el semáforo); conector: brazo de entrada
+var brazo_sal: int = -1                     # conector: brazo por el que sale
 
 # --- estado de la simulación ---
 var vehiculos: Array = []                   # vehículos que están sobre este camino
