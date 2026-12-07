@@ -1,0 +1,82 @@
+{
+  "nodos": [
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 20,
+	  "verde": 7.0,
+	  "x": -120.0,
+	  "z": -40.0
+	},
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 21,
+	  "verde": 7.0,
+	  "x": -30.0,
+	  "z": -40.0
+	},
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 22,
+	  "verde": 7.0,
+	  "x": 30.0,
+	  "z": 20.0
+	},
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 23,
+	  "verde": 7.0,
+	  "x": 30.0,
+	  "z": 90.0
+	},
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 24,
+	  "verde": 7.0,
+	  "x": -20.0,
+	  "z": -15.0
+	},
+	{
+	  "fases": "pares",
+	  "flujo": 100,
+	  "id": 25,
+	  "verde": 7.0,
+	  "x": -50.0,
+	  "z": 5.0
+	}
+  ],
+  "tramos": [
+	{
+	  "a": 20,
+	  "b": 21,
+	  "carriles": 2,
+	  "id": 18,
+	  "limite": 50.0
+	},
+	{
+	  "a": 21,
+	  "b": 22,
+	  "carriles": 2,
+	  "id": 19,
+	  "limite": 50.0
+	},
+	{
+	  "a": 22,
+	  "b": 23,
+	  "carriles": 2,
+	  "id": 20,
+	  "limite": 50.0
+	},
+	{
+	  "a": 24,
+	  "b": 25,
+	  "carriles": 2,
+	  "id": 21,
+	  "limite": 50.0
+	}
+  ]
+}
