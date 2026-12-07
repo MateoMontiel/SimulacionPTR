@@ -179,45 +179,45 @@ func _crear_semaforo() -> void:
 
 
 func _crear_controles() -> void:
-	_p_ctrl = _nuevo_panel(10, -272, 410, -10, 0.0, 1.0)
-	_etiqueta(_p_ctrl, "CONTROLES", Vector2(12, 5), 13)
-	var t := _etiqueta(_p_ctrl, "Espacio: pausa · H: HUD · G: gráficos · N: noche · V: cámara", Vector2(100, 6), 12, C_SUAVE)
+	_p_ctrl = _nuevo_panel(10, -290, 410, -10, 0.0, 0.9995)
+	_etiqueta(_p_ctrl, "CONTROLES", Vector2(140, 1), 20)
+	var t := _etiqueta(_p_ctrl, "Espacio: pausa · H: HUD · G: gráficos · N: noche · V: cámara", Vector2(30, 26), 12, C_SUAVE)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var x0 := 10.0
 	var h := Vector2(0, 30)
 	# Fila 1: simulación
-	_boton(_p_ctrl, "pausa", "PAUSAR", Vector2(x0, 30), Vector2(100, 30), "pausa", ROJO)
-	_boton(_p_ctrl, "reiniciar", "REINICIAR", Vector2(x0 + 105, 30), Vector2(110, 30), "reiniciar", VERDE)
-	_boton(_p_ctrl, "semaforo", "FORZAR CAMBIO", Vector2(x0 + 220, 30), Vector2(160, 30), "cambiar_semaforo", AZUL)
+	_boton(_p_ctrl, "pausa", "PAUSAR", Vector2(x0, 50), Vector2(100, 30), "pausa", ROJO)
+	_boton(_p_ctrl, "reiniciar", "REINICIAR", Vector2(x0 + 105, 50), Vector2(110, 30), "reiniciar", VERDE)
+	_boton(_p_ctrl, "semaforo", "FORZAR CAMBIO", Vector2(x0 + 220, 50), Vector2(160, 30), "cambiar_semaforo", AZUL)
 	# Fila 2: entorno
-	_boton(_p_ctrl, "seco", "SECO", Vector2(x0, 68), Vector2(89, 30), "clima:seco", AZUL)
-	_boton(_p_ctrl, "lluvia", "LLUVIA", Vector2(x0 + 97, 68), Vector2(89, 30), "clima:lluvia", TURQUESA)
-	_boton(_p_ctrl, "estrecha", "ESTRECHA", Vector2(x0 + 194, 68), Vector2(89, 30), "avenida:estrecha", NARANJA)
-	_boton(_p_ctrl, "ancha", "ANCHA", Vector2(x0 + 291, 68), Vector2(89, 30), "avenida:ancha", AZUL)
+	_boton(_p_ctrl, "seco", "SECO", Vector2(x0, 88), Vector2(89, 30), "clima:seco", AZUL)
+	_boton(_p_ctrl, "lluvia", "LLUVIA", Vector2(x0 + 97, 88), Vector2(89, 30), "clima:lluvia", TURQUESA)
+	_boton(_p_ctrl, "estrecha", "ESTRECHA", Vector2(x0 + 194, 88), Vector2(89, 30), "avenida:estrecha", NARANJA)
+	_boton(_p_ctrl, "ancha", "ANCHA", Vector2(x0 + 291, 88), Vector2(89, 30), "avenida:ancha", AZUL)
 	# Fila 3: parámetros (-/+)
 	var nombres := ["caudal", "vel", "dur"]
 	for i in range(3):
 		var bx := x0 + i * 128.0
-		_boton(_p_ctrl, nombres[i] + "_dec", "-", Vector2(bx, 106), Vector2(26, 30), nombres[i] + ":-", GRIS)
-		_boton(_p_ctrl, nombres[i] + "_inc", "+", Vector2(bx + 98, 106), Vector2(26, 30), nombres[i] + ":+", GRIS)
-		var l := _etiqueta(_p_ctrl, "", Vector2(bx + 26, 106), 14)
+		_boton(_p_ctrl, nombres[i] + "_dec", "-", Vector2(bx, 126), Vector2(26, 30), nombres[i] + ":-", GRIS)
+		_boton(_p_ctrl, nombres[i] + "_inc", "+", Vector2(bx + 98, 126), Vector2(26, 30), nombres[i] + ":+", GRIS)
+		var l := _etiqueta(_p_ctrl, "", Vector2(bx + 26, 126), 14)
 		l.size = Vector2(72, 30)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_valores[nombres[i]] = l
 	# Fila 4: eventos
-	_boton(_p_ctrl, "giros", "GIROS", Vector2(x0, 144), Vector2(64, 30), "toggle:giros", VERDE)
-	_boton(_p_ctrl, "peatones", "PEATONES", Vector2(x0 + 74, 144), Vector2(92, 30), "toggle:peatones", VERDE)
-	_boton(_p_ctrl, "ambulancias", "AMBULANCIA", Vector2(x0 + 176, 144), Vector2(112, 30), "toggle:ambulancias", VERDE)
-	_boton(_p_ctrl, "choques", "CHOQUES", Vector2(x0 + 298, 144), Vector2(82, 30), "toggle:choques", VERDE)
+	_boton(_p_ctrl, "giros", "GIROS", Vector2(x0, 164), Vector2(64, 30), "toggle:giros", VERDE)
+	_boton(_p_ctrl, "peatones", "PEATONES", Vector2(x0 + 74, 164), Vector2(92, 30), "toggle:peatones", VERDE)
+	_boton(_p_ctrl, "ambulancias", "AMBULANCIA", Vector2(x0 + 176, 164), Vector2(112, 30), "toggle:ambulancias", VERDE)
+	_boton(_p_ctrl, "choques", "CHOQUES", Vector2(x0 + 298, 164), Vector2(82, 30), "toggle:choques", VERDE)
 	# Fila 5: vistas y archivos
-	_boton(_p_ctrl, "graficos", "GRÁFICOS", Vector2(x0, 182), Vector2(90, 30), "graficos", AZUL)
-	_boton(_p_ctrl, "exportar", "EXPORTAR", Vector2(x0 + 95, 182), Vector2(90, 30), "exportar", GRIS)
-	_boton(_p_ctrl, "noche", "NOCHE", Vector2(x0 + 190, 182), Vector2(75, 30), "toggle:noche", AZUL)
-	_boton(_p_ctrl, "menu", "MENÚ", Vector2(x0 + 270, 182), Vector2(110, 30), "menu", GRIS)
+	_boton(_p_ctrl, "graficos", "GRÁFICOS", Vector2(x0, 202), Vector2(90, 30), "graficos", AZUL)
+	_boton(_p_ctrl, "exportar", "EXPORTAR", Vector2(x0 + 95, 202), Vector2(90, 30), "exportar", GRIS)
+	_boton(_p_ctrl, "noche", "NOCHE", Vector2(x0 + 190, 202), Vector2(75, 30), "toggle:noche", AZUL)
+	_boton(_p_ctrl, "menu", "MENÚ", Vector2(x0 + 270, 202), Vector2(110, 30), "menu", GRIS)
 	# Fila 6: cámara 3D
-	_boton(_p_ctrl, "camara", "CÁMARA: ORBITAL", Vector2(x0, 220), Vector2(260, 30), "camara", AZUL)
-	_boton(_p_ctrl, "camara_sig", "VEHÍCULO ▶", Vector2(x0 + 270, 220), Vector2(110, 30), "camara_sig", GRIS)
+	_boton(_p_ctrl, "camara", "CÁMARA: ORBITAL", Vector2(x0, 240), Vector2(260, 30), "camara", AZUL)
+	_boton(_p_ctrl, "camara_sig", "VEHÍCULO ▶", Vector2(x0 + 270, 240), Vector2(110, 30), "camara_sig", GRIS)
 	var ayudas := {
 		"pausa": "Pausar o reanudar [Espacio]", "reiniciar": "Reinicia la simulación desde cero",
 		"semaforo": "Fuerza el cambio de fase del semáforo", "seco": "Clima seco", "lluvia": "Lluvia: menos velocidad y más distancia",
